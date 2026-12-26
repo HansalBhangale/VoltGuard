@@ -1,0 +1,13 @@
+{
+  "val_wmape_p50_1h": 24.17,
+  "val_wmape_p50_long": 38.3,
+  "test_wmape_p50_15m": 17.48,
+  "test_wmape_p50_1h": 20.53,
+  "test_wmape_p50_24h": 37.14,
+  "test_wmape_p50_overall": 35.53,
+  "test_mae_p50_kw": 35.56,
+  "pinball_p10": 6.86,
+  "pinball_p50": 17.78,
+  "pinball_p90": 12.01,
+  "coverage_80pct_cqr": 83.87
+}

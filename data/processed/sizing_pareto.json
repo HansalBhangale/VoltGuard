@@ -1,0 +1,122 @@
+[
+  {
+    "capacity_kwh": 250.0,
+    "max_power_kw": 150.0,
+    "capex_usd": 112500.0,
+    "two_month_savings_usd": 3807.43,
+    "annual_savings_usd": 22844.58,
+    "simple_payback_years": 4.92,
+    "avg_monthly_peak_kw": 534.0,
+    "equivalent_full_cycles": 33.2
+  },
+  {
+    "capacity_kwh": 250.0,
+    "max_power_kw": 250.0,
+    "capex_usd": 112500.0,
+    "two_month_savings_usd": 2965.99,
+    "annual_savings_usd": 17795.94,
+    "simple_payback_years": 6.32,
+    "avg_monthly_peak_kw": 557.3,
+    "equivalent_full_cycles": 33.6
+  },
+  {
+    "capacity_kwh": 250.0,
+    "max_power_kw": 350.0,
+    "capex_usd": 112500.0,
+    "two_month_savings_usd": 2968.45,
+    "annual_savings_usd": 17810.7,
+    "simple_payback_years": 6.32,
+    "avg_monthly_peak_kw": 557.3,
+    "equivalent_full_cycles": 33.7
+  },
+  {
+    "capacity_kwh": 500.0,
+    "max_power_kw": 150.0,
+    "capex_usd": 225000.0,
+    "two_month_savings_usd": 4811.69,
+    "annual_savings_usd": 28870.14,
+    "simple_payback_years": 7.79,
+    "avg_monthly_peak_kw": 533.2,
+    "equivalent_full_cycles": 32.5
+  },
+  {
+    "capacity_kwh": 500.0,
+    "max_power_kw": 250.0,
+    "capex_usd": 225000.0,
+    "two_month_savings_usd": 4812.13,
+    "annual_savings_usd": 28872.78,
+    "simple_payback_years": 7.79,
+    "avg_monthly_peak_kw": 534.0,
+    "equivalent_full_cycles": 32.4
+  },
+  {
+    "capacity_kwh": 500.0,
+    "max_power_kw": 350.0,
+    "capex_usd": 225000.0,
+    "two_month_savings_usd": 4815.67,
+    "annual_savings_usd": 28894.02,
+    "simple_payback_years": 7.79,
+    "avg_monthly_peak_kw": 534.0,
+    "equivalent_full_cycles": 32.4
+  },
+  {
+    "capacity_kwh": 750.0,
+    "max_power_kw": 150.0,
+    "capex_usd": 337500.0,
+    "two_month_savings_usd": 7126.11,
+    "annual_savings_usd": 42756.66,
+    "simple_payback_years": 7.89,
+    "avg_monthly_peak_kw": 496.0,
+    "equivalent_full_cycles": 32.0
+  },
+  {
+    "capacity_kwh": 750.0,
+    "max_power_kw": 250.0,
+    "capex_usd": 337500.0,
+    "two_month_savings_usd": 5835.64,
+    "annual_savings_usd": 35013.84,
+    "simple_payback_years": 9.64,
+    "avg_monthly_peak_kw": 533.2,
+    "equivalent_full_cycles": 32.1
+  },
+  {
+    "capacity_kwh": 750.0,
+    "max_power_kw": 350.0,
+    "capex_usd": 337500.0,
+    "two_month_savings_usd": 5810.76,
+    "annual_savings_usd": 34864.56,
+    "simple_payback_years": 9.68,
+    "avg_monthly_peak_kw": 534.0,
+    "equivalent_full_cycles": 32.2
+  },
+  {
+    "capacity_kwh": 1000.0,
+    "max_power_kw": 150.0,
+    "capex_usd": 450000.0,
+    "two_month_savings_usd": 8050.01,
+    "annual_savings_usd": 48300.06,
+    "simple_payback_years": 9.32,
+    "avg_monthly_peak_kw": 490.2,
+    "equivalent_full_cycles": 31.0
+  },
+  {
+    "capacity_kwh": 1000.0,
+    "max_power_kw": 250.0,
+    "capex_usd": 450000.0,
+    "two_month_savings_usd": 8290.47,
+    "annual_savings_usd": 49742.82,
+    "simple_payback_years": 9.05,
+    "avg_monthly_peak_kw": 491.1,
+    "equivalent_full_cycles": 31.7
+  },
+  {
+    "capacity_kwh": 1000.0,
+    "max_power_kw": 350.0,
+    "capex_usd": 450000.0,
+    "two_month_savings_usd": 7343.99,
+    "annual_savings_usd": 44063.94,
+    "simple_payback_years": 10.21,
+    "avg_monthly_peak_kw": 517.8,
+    "equivalent_full_cycles": 31.7
+  }
+]
