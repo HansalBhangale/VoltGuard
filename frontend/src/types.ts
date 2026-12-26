@@ -19,6 +19,8 @@ export interface TariffConfig {
   weekend_is_off_peak: boolean;
   demand_charge_per_kw: number;
   dt_hours: number;
+  carbon_price_per_tonne: number;
+  hourly_co2_g_per_kwh: number[];
 }
 
 export interface PlantSimulationConfig {
@@ -33,6 +35,9 @@ export interface BenchmarkRow {
   energy_cost_usd: number;
   demand_cost_usd: number;
   degradation_cost_usd: number;
+  carbon_cost_usd: number;
+  total_co2_tonnes: number;
+  co2_avoided_tonnes: number;
   total_cost_usd: number;
   avg_monthly_peak_kw: number;
   equivalent_full_cycles: number;
@@ -63,6 +68,8 @@ export interface TraceRecord {
   p_grid_kw: number;
   soc_pct: number;
   peak_ratchet_kw: number;
+  co2_kg?: number;
+  carbon_cost_usd?: number;
 }
 
 export interface PeakEvent {
@@ -83,8 +90,20 @@ export interface SummaryResponse {
   sizing_pareto?: ParetoRow[];
 }
 
+export interface SandboxSummary {
+  controller: string;
+  energy_cost_usd: number;
+  demand_cost_usd: number;
+  degradation_cost_usd: number;
+  carbon_cost_usd: number;
+  total_co2_tonnes: number;
+  total_cost_usd: number;
+  avg_monthly_peak_kw: number;
+  equivalent_full_cycles: number;
+}
+
 export interface SandboxResponse {
-  summary: BenchmarkRow;
+  summary: SandboxSummary;
   baseline_cost_usd: number;
   weekly_savings_usd: number;
   estimated_annual_savings_usd: number;

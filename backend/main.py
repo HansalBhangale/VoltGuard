@@ -44,7 +44,8 @@ STEPS_PER_WEEK = 672  # 7 days * 96 intervals
 
 class SandboxRequest(BaseModel):
     config: PlantSimulationConfig = Field(default_factory=PlantSimulationConfig)
-    controller: str = Field("p50_mpc", pattern="^(rule_based|p50_mpc|quantile_mpc|oracle)$")
+    controller: str = Field("p50_mpc", pattern="^(rule_based|p50_mpc|quantile_mpc|oracle|rl_sac)$")
+    carbon_price_per_tonne: float = 0.0
     week_index: int = Field(0, ge=0, le=7)
     spike_pct: float = Field(0.0, ge=0.0, le=50.0)          # Fault injection: +% unpredicted load spike
     inverter_derate_pct: float = Field(0.0, ge=0.0, le=75.0)  # Fault injection: -% max inverter power
@@ -117,6 +118,7 @@ def run_sandbox_optimization(req: SandboxRequest):
 
     # Fault Injection 2: Inverter derating
     cfg = req.config.model_copy(deep=True)
+    cfg.tariff.carbon_price_per_tonne = req.carbon_price_per_tonne
     if req.inverter_derate_pct > 0:
         cfg.bess.max_power_kw *= (1.0 - req.inverter_derate_pct / 100.0)
 
@@ -125,11 +127,15 @@ def run_sandbox_optimization(req: SandboxRequest):
     trace_df, opt_summary = simulate_controller(req.controller, ts, actual, p50, p90, cfg)
 
     weekly_savings = base_summary["total_cost_usd"] - opt_summary["total_cost_usd"]
-    energy_deg_base = base_summary["energy_cost_usd"] + base_summary["degradation_cost_usd"]
-    energy_deg_opt = opt_summary["energy_cost_usd"] + opt_summary["degradation_cost_usd"]
-    demand_savings_mo = base_summary["demand_cost_usd"] - opt_summary["demand_cost_usd"]
-
-    annual_savings = (energy_deg_base - energy_deg_opt) * 52.0 + demand_savings_mo * 12.0
+    annual_energy_deg_carbon_savings = (
+        (base_summary["energy_cost_usd"] - opt_summary["energy_cost_usd"])
+        + (base_summary["degradation_cost_usd"] - opt_summary["degradation_cost_usd"])
+        + (base_summary["carbon_cost_usd"] - opt_summary["carbon_cost_usd"])
+    ) * 52.0
+    annual_demand_savings = (
+        base_summary["demand_cost_usd"] - opt_summary["demand_cost_usd"]
+    ) * 12.0
+    annual_savings = annual_energy_deg_carbon_savings + annual_demand_savings
     capex = cfg.bess.capacity_kwh * cfg.bess.capex_per_kwh
     payback_years = round(capex / annual_savings, 1) if annual_savings > 0 else None
 

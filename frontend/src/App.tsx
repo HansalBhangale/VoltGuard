@@ -16,6 +16,7 @@ const API_BASE = "http://localhost:8000";
 const CONTROLLERS = [
   { id: "p50_mpc", label: "P50 MPC", note: "Supervisory control on the median forecast" },
   { id: "quantile_mpc", label: "Quantile MPC", note: "Guards against the P90 load forecast" },
+  { id: "rl_sac", label: "Deep RL (SAC)", note: "Model-free Soft Actor-Critic agent" },
   { id: "rule_based", label: "Rule-based", note: "Fixed heuristic, no optimisation" },
   { id: "oracle", label: "Oracle", note: "Perfect foresight: the theoretical ceiling" },
   { id: "no_bess", label: "No battery", note: "Baseline with no storage installed" },
@@ -86,7 +87,7 @@ function buildPowerChart(rows: TraceRecord[]) {
     backgroundColor: "transparent",
     textStyle: { fontFamily: FONT },
     animationDuration: reducedMotion() ? 0 : 900,
-    animationEasing: "cubicOut",
+    animationEasing: "cubicOut" as const,
     tooltip: { trigger: "axis", ...tooltipBase },
     legend,
     grid: { left: 44, right: 12, top: narrow() ? 76 : 48, bottom: 62 },
@@ -174,6 +175,7 @@ export default function App() {
   const [sbWeek, setSbWeek] = useState(0);
   const [spikePct, setSpikePct] = useState(0);
   const [deratePct, setDeratePct] = useState(0);
+  const [carbonPrice, setCarbonPrice] = useState(0);
   const [sbResult, setSbResult] = useState<SandboxResponse | null>(null);
   const [sbRan, setSbRan] = useState({ key: "", week: 0, capexPerKwh: 0 });
   const [sbLoading, setSbLoading] = useState(false);
@@ -227,7 +229,7 @@ export default function App() {
     return () => abort.abort();
   }, [controller, weekIndex, attempt]);
 
-  const sbKey = JSON.stringify([sbConfig, sbController, sbWeek, spikePct, deratePct]);
+  const sbKey = JSON.stringify([sbConfig, sbController, sbWeek, spikePct, deratePct, carbonPrice]);
 
   const runSandbox = async () => {
     if (!sbConfig) return;
@@ -243,6 +245,7 @@ export default function App() {
           week_index: sbWeek,
           spike_pct: spikePct,
           inverter_derate_pct: deratePct,
+          carbon_price_per_tonne: carbonPrice,
         }),
       });
       setSbResult(data);
@@ -283,8 +286,8 @@ export default function App() {
   const fastest = useMemo(
     () =>
       (summary?.sizing_pareto || [])
-        .filter((r) => r.simple_payback_years > 0)
-        .sort((x, y) => x.simple_payback_years - y.simple_payback_years)[0],
+        .filter((r) => r.simple_payback_years !== null && r.simple_payback_years > 0)
+        .sort((x, y) => (x.simple_payback_years ?? 0) - (y.simple_payback_years ?? 0))[0],
     [summary]
   );
 
@@ -537,7 +540,7 @@ export default function App() {
                       <thead>
                         <tr>
                           <th>Controller</th><th>Energy</th><th>Demand</th><th>Wear</th>
-                          <th>Total</th><th>Average peak</th><th>Cycles</th><th>Savings</th>
+                          <th>Total</th><th>Average peak</th><th>Cycles</th><th>Savings</th><th>CO₂ avoided</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -551,6 +554,7 @@ export default function App() {
                             <td>{row.avg_monthly_peak_kw} kW</td>
                             <td>{row.equivalent_full_cycles}</td>
                             <td>{money(row.savings_usd)} ({row.savings_pct}%)</td>
+                            <td>{row.co2_avoided_tonnes >= 0 ? `+${row.co2_avoided_tonnes.toFixed(2)} t` : `${row.co2_avoided_tonnes.toFixed(2)} t`}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -605,6 +609,21 @@ export default function App() {
                     onChange={(v) => setSbConfig({ ...sbConfig, bess: { ...sbConfig.bess, capex_per_kwh: v } })} />
                   <SliderField label="Monthly demand charge" value={sbConfig.tariff.demand_charge_per_kw} min={10} max={30} step={1} unit="$/kW"
                     onChange={(v) => setSbConfig({ ...sbConfig, tariff: { ...sbConfig.tariff, demand_charge_per_kw: v } })} />
+                  <label className="ems-slider">
+                    <span>
+                      Carbon Price
+                      <strong>${carbonPrice}/t CO₂</strong>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={150}
+                      step={10}
+                      value={carbonPrice}
+                      style={{ "--fill": `${(carbonPrice / 150) * 100}%` } as CSSProperties}
+                      onChange={(e) => setCarbonPrice(Number(e.target.value))}
+                    />
+                  </label>
 
                   <h3>Faults</h3>
                   <SliderField label="Unforecast furnace spike" value={spikePct} min={0} max={50} step={5} unit="%" onChange={setSpikePct} />
@@ -647,9 +666,9 @@ export default function App() {
                       {stale && <p className="ems-stale">Settings changed. Run again to update these results.</p>}
                       <dl className="ems-facts is-result">
                         <Fact term="Saved this week" value={sbResult.weekly_savings_usd} format={money} note={`Peak ${sbResult.summary.avg_monthly_peak_kw} kW`} />
-                        <Fact term="Estimated per year" value={sbResult.estimated_annual_savings_usd} format={money} note="52× energy + 12× monthly demand" />
+                        <Fact term="Estimated per year" value={sbResult.estimated_annual_savings_usd} format={money} note="52× energy, wear + carbon; 12× monthly demand" />
                         <Fact term="System cost" value={sbResult.capex_usd} format={money} note={`$${sbRan.capexPerKwh}/kWh`} />
-                        <Fact term="Simple payback" value={sbResult.simple_payback_years || undefined} unit=" yrs" note="Grid savings only" />
+                        <Fact term="Simple payback" value={sbResult.simple_payback_years || undefined} unit=" yrs" note="Energy, demand + carbon savings" />
                       </dl>
                       <section className="ems-panel">
                         <h2>Week {sbRan.week + 1} dispatch</h2>

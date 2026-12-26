@@ -12,6 +12,7 @@ def solve_bess_horizon(
     soc_init_kwh: float,
     peak_so_far_kw: float,
     config: PlantSimulationConfig,
+    co2_g_per_kwh_horizon: np.ndarray | None = None,
     terminal_soc_value: float = 0.14,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
@@ -26,6 +27,8 @@ def solve_bess_horizon(
         used for the monthly peak-demand guard.
     tou_prices : np.ndarray
         Time-of-Use electricity prices ($/kWh) over the horizon.
+    co2_g_per_kwh_horizon : np.ndarray | None
+        Marginal grid carbon intensity (gCO2/kWh) over the horizon.
     soc_init_kwh : float
         Current battery state of charge in kWh.
     peak_so_far_kw : float
@@ -57,10 +60,19 @@ def solve_bess_horizon(
     idx_soc = 3 * H
     idx_peak = 4 * H
 
-    # Objective: ToU Energy Cost + Degradation + Monthly Peak Demand - Terminal SoC Value
+    # Carbon cost is linear in grid import, so fold it into each step's energy rate.
+    if co2_g_per_kwh_horizon is None:
+        co2_g_per_kwh_horizon = np.zeros(H, dtype=np.float64)
+    else:
+        co2_g_per_kwh_horizon = np.asarray(co2_g_per_kwh_horizon, dtype=np.float64)
+        if co2_g_per_kwh_horizon.shape != (H,):
+            raise ValueError("co2_g_per_kwh_horizon must have one value per horizon step")
+    effective_price = tou_prices + (co2_g_per_kwh_horizon / 1_000_000.0) * config.tariff.carbon_price_per_tonne
+
+    # Objective: Energy + Degradation + Monthly Peak Demand - Terminal SoC Value
     c = np.zeros(n_vars, dtype=np.float64)
     c[idx_dis : idx_dis + H] = bess.degradation_cost_per_kwh * dt
-    c[idx_grid : idx_grid + H] = tou_prices * dt
+    c[idx_grid : idx_grid + H] = effective_price * dt
     c[idx_peak] = config.tariff.demand_charge_per_kw
     c[idx_soc + H - 1] = -terminal_soc_value  # Keep reserve energy at end of 24h horizon
 

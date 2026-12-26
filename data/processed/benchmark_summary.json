@@ -4,54 +4,83 @@
     "energy_cost_usd": 24719.24,
     "demand_cost_usd": 22057.92,
     "degradation_cost_usd": 0.0,
+    "carbon_cost_usd": 0.0,
+    "total_co2_tonnes": 67.694,
     "total_cost_usd": 46777.16,
     "avg_monthly_peak_kw": 612.7,
     "equivalent_full_cycles": 0.0,
     "savings_usd": 0.0,
-    "savings_pct": 0.0
+    "savings_pct": 0.0,
+    "co2_avoided_tonnes": 0.0
   },
   {
     "controller": "rule_based",
     "energy_cost_usd": 24240.41,
     "demand_cost_usd": 20057.04,
     "degradation_cost_usd": 246.17,
+    "carbon_cost_usd": 0.0,
+    "total_co2_tonnes": 67.876,
     "total_cost_usd": 44543.62,
     "avg_monthly_peak_kw": 557.1,
     "equivalent_full_cycles": 12.3,
     "savings_usd": 2233.54,
-    "savings_pct": 4.77
+    "savings_pct": 4.77,
+    "co2_avoided_tonnes": -0.182
   },
   {
     "controller": "p50_mpc",
     "energy_cost_usd": 22077.4,
     "demand_cost_usd": 19222.56,
     "degradation_cost_usd": 633.84,
+    "carbon_cost_usd": 0.0,
+    "total_co2_tonnes": 67.254,
     "total_cost_usd": 41933.8,
     "avg_monthly_peak_kw": 534.0,
     "equivalent_full_cycles": 31.7,
     "savings_usd": 4843.36,
-    "savings_pct": 10.35
+    "savings_pct": 10.35,
+    "co2_avoided_tonnes": 0.44
   },
   {
     "controller": "quantile_mpc",
     "energy_cost_usd": 22095.3,
     "demand_cost_usd": 19222.56,
     "degradation_cost_usd": 647.16,
+    "carbon_cost_usd": 0.0,
+    "total_co2_tonnes": 67.279,
     "total_cost_usd": 41965.03,
     "avg_monthly_peak_kw": 534.0,
     "equivalent_full_cycles": 32.4,
     "savings_usd": 4812.13,
-    "savings_pct": 10.29
+    "savings_pct": 10.29,
+    "co2_avoided_tonnes": 0.415
+  },
+  {
+    "controller": "rl_sac",
+    "energy_cost_usd": 23033.21,
+    "demand_cost_usd": 19222.56,
+    "degradation_cost_usd": 986.6,
+    "carbon_cost_usd": 0.0,
+    "total_co2_tonnes": 67.589,
+    "total_cost_usd": 43242.37,
+    "avg_monthly_peak_kw": 534.0,
+    "equivalent_full_cycles": 49.3,
+    "savings_usd": 3534.79,
+    "savings_pct": 7.56,
+    "co2_avoided_tonnes": 0.105
   },
   {
     "controller": "oracle",
     "energy_cost_usd": 22098.78,
     "demand_cost_usd": 13212.68,
     "degradation_cost_usd": 714.28,
+    "carbon_cost_usd": 0.0,
+    "total_co2_tonnes": 67.098,
     "total_cost_usd": 36025.73,
     "avg_monthly_peak_kw": 367.0,
     "equivalent_full_cycles": 35.7,
     "savings_usd": 10751.43,
-    "savings_pct": 22.98
+    "savings_pct": 22.98,
+    "co2_avoided_tonnes": 0.596
   }
 ]

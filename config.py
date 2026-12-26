@@ -24,6 +24,15 @@ class TariffConfig(BaseModel):
     weekend_is_off_peak: bool = True
     demand_charge_per_kw: float = 18.00
     dt_hours: float = 0.25
+    carbon_price_per_tonne: float = 0.0  # $/tonne CO2 (0 = pure bill opt; live slider 0–150 in Sandbox)
+    hourly_co2_g_per_kwh: list[float] = Field(
+        default_factory=lambda: [
+            380, 370, 365, 360, 365, 385,  # 00:00 - 05:00 (baseload)
+            420, 460, 490, 470, 440, 410,  # 06:00 - 11:00 (morning ramp)
+            390, 400, 430, 470, 510, 540,  # 12:00 - 17:00 (afternoon peak)
+            560, 550, 520, 480, 440, 405,  # 18:00 - 23:00 (evening peakers)
+        ]
+    )
 
 
 class PlantSimulationConfig(BaseModel):

@@ -69,3 +69,26 @@ def test_economic_dominance(summary_by_ctrl: dict[str, dict]):
 
     assert oracle <= p50 < rb < no_bess
     assert oracle <= q_mpc < rb < no_bess
+
+
+def test_carbon_accounting_per_step():
+    """Track grid emissions and their carbon cost at the selected hour."""
+    cfg = PlantSimulationConfig()
+    cfg.tariff.carbon_price_per_tonne = 100.0
+    env = BESSEnv(cfg)
+
+    out = env.step(
+        actual_load_kw=200.0,
+        cmd_charge_kw=0.0,
+        cmd_discharge_kw=0.0,
+        hour=18,
+    )
+
+    expected_co2_kg = 200.0 * cfg.tariff.dt_hours * (560.0 / 1000.0)
+    expected_carbon_cost_usd = (expected_co2_kg / 1000.0) * 100.0
+    assert np.isclose(out["co2_kg"], expected_co2_kg)
+    assert np.isclose(out["carbon_cost_usd"], expected_carbon_cost_usd)
+    assert env.get_summary() == {
+        "carbon_cost_usd": round(expected_carbon_cost_usd, 2),
+        "total_co2_tonnes": round(expected_co2_kg / 1000.0, 3),
+    }
