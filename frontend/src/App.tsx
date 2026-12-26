@@ -363,7 +363,7 @@ export default function App() {
               <path d="M5 21 L10 10 L12 10 L18 10 L23 19" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round" />
               <path d="M5 10 H23" stroke="#ff6b2c" strokeWidth="2" />
             </svg>
-            <span>Steel EMS</span>
+            <span>VOLTGUARD</span>
           </div>
           <Segmented label="Views" options={TABS} value={tab} onChange={setTab} />
           <div className={`ems-status ${error ? "is-down" : summary ? "is-up" : ""}`} role="status">
@@ -393,7 +393,7 @@ export default function App() {
 
         {tab === "monitor" && (
           <div className="ems-view">
-            <PageHead title="Peak shaving at the DAEWOO steel plant">
+            <PageHead title="VOLTGUARD peak shaving control">
               November to December holdout period, 15-minute readings
               {demandRate ? `, $${demandRate} per kW monthly demand charge` : ""}.
             </PageHead>

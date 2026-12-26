@@ -27,7 +27,7 @@ export default function Landing() {
             <path d="M5 21 L10 10 H18 L23 19" fill="none" stroke="#14181d" strokeWidth="2" strokeLinejoin="round" />
             <path d="M5 10 H23" stroke="#ff6b2c" strokeWidth="2" />
           </svg>
-          Steel EMS
+          VOLTGUARD
         </a>
         <nav aria-label="Page">
           <a href="#how">How it works</a>
@@ -59,7 +59,7 @@ const BEATS = [
   {
     at: 0,
     title: "One spike sets the whole month’s bill.",
-    text: "Steel EMS puts a battery and a load forecast behind a steel plant’s meter to shave its peak demand.",
+    text: "VOLTGUARD puts a battery and a load forecast behind an industrial meter to shave peak demand.",
   },
   {
     at: 0.12,
