@@ -42,3 +42,21 @@ def test_pq_counterfactual_and_copilot_status():
     st = client.get("/api/copilot/status")
     assert st.status_code == 200
     assert "run_4q_counterfactual" in st.json()["registered_tools"]
+
+
+def test_pillar3_watchdog_and_cold_start_routes():
+    wd = client.get("/api/pq/watchdog", params={"week_index": 2})
+    assert wd.status_code == 200
+    assert wd.json()["dispatch_safety_mode"] in {
+        "NORMAL_4Q_SOCP",
+        "CONSERVATIVE_RESERVE_GUARD",
+        "SAFE_PASSIVE_FALLBACK",
+    }
+
+    cs = client.get(
+        "/api/pq/cold-start-forecast",
+        params={"history_days": 7, "horizon_steps": 48, "prefer_tsfm": False},
+    )
+    assert cs.status_code == 200
+    assert cs.json()["lifecycle_stage"] == "COLD_START_ZERO_SHOT"
+    assert len(cs.json()["forecast"]["p50"]) == 48

@@ -279,6 +279,30 @@ def get_pq_diagnose(
         raise HTTPException(status_code=400, detail=res["error"])
     return res
 
+@app.get("/api/pq/watchdog")
+def get_pq_watchdog(
+    week_index: int = Query(2, ge=0, le=8),
+    mahalanobis_ratio_thresh: float = Query(1.0, ge=0.5, le=3.0),
+):
+    """Classify 2D conformal anomalies into SCADA faults and return the inverter safety mode."""
+    return ems_tools.diagnose_pq_faults(
+        week_index=week_index,
+        mahalanobis_ratio_thresh=mahalanobis_ratio_thresh,
+    )
+
+
+@app.get("/api/pq/cold-start-forecast")
+def get_cold_start_forecast(
+    history_days: int = Query(7, ge=1, le=60),
+    horizon_steps: int = Query(96, ge=4, le=192),
+    prefer_tsfm: bool = Query(True),
+):
+    """Run Day-1 zero-shot Chronos-2/3 cold-start forecast or report XGBoost promotion readiness."""
+    return ems_tools.forecast_cold_start_site(
+        history_days=history_days,
+        horizon_steps=horizon_steps,
+        prefer_tsfm=prefer_tsfm,
+    )
 
 @app.get("/api/pq/anomalies")
 def get_pq_anomalies(

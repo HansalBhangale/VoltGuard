@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { Play, RotateCcw, RotateCw } from "lucide-react";
 import { EChart } from "../components/EChart";
 import type {
+  ColdStartForecastResponse,
   Controller4QRow,
   Counterfactual4QChartPayload,
   Counterfactual4QRequest,
@@ -11,9 +12,11 @@ import type {
   PQAnomaliesResponse,
   PQSummaryResponse,
   PQTracesResponse,
+  PQWatchdogResponse,
 } from "../types";
 import {
   buildApparentPowerChart,
+  buildColdStartChart,
   buildPowerFactorChart,
   buildPQCapabilityChart,
   extractChartSeries,
@@ -64,6 +67,21 @@ const PERIOD_LABELS: Record<string, string> = {
   MID_PEAK: "Mid-peak",
   OFF_PEAK: "Off-peak",
 };
+const SAFETY_MODE_META: Record<
+  PQWatchdogResponse["dispatch_safety_mode"],
+  { label: string; tone: "is-ok" | "is-warn" | "is-crit" }
+> = {
+  NORMAL_4Q_SOCP: { label: "Normal 4Q SOCP", tone: "is-ok" },
+  CONSERVATIVE_RESERVE_GUARD: { label: "Conservative reserve guard", tone: "is-warn" },
+  SAFE_PASSIVE_FALLBACK: { label: "Safe passive fallback", tone: "is-crit" },
+};
+
+const FAULT_LABELS: Record<string, string> = {
+  METER_TELEMETRY_CORRUPTION: "Meter corruption",
+  CAPACITOR_BANK_TRIP: "Capacitor bank trip",
+  INDUCTIVE_DRIFT_OR_MOTOR_FAULT: "Inductive drift",
+  UNFORECAST_FURNACE_SURGE: "Furnace surge",
+};
 
 const money = (n: number) => `${n < 0 ? "−" : ""}$${Math.abs(Math.round(n)).toLocaleString()}`;
 
@@ -112,6 +130,13 @@ export function FourQuadrantView({
   const [weekIndex, setWeekIndex] = useState(2);
   const [traceRes, setTraceRes] = useState<PQTracesResponse | null>(null);
   const [anomalies, setAnomalies] = useState<PQAnomaliesResponse | null>(null);
+  const [watchdog, setWatchdog] = useState<PQWatchdogResponse | null>(null);
+  const [csDays, setCsDays] = useState(7);
+  const [csHorizon, setCsHorizon] = useState(48);
+  const [csPreferTsfm, setCsPreferTsfm] = useState(true);
+  const [csResult, setCsResult] = useState<ColdStartForecastResponse | null>(null);
+  const [csLoading, setCsLoading] = useState(false);
+  const [csError, setCsError] = useState<string | null>(null);
   const [autopsyMonth, setAutopsyMonth] = useState<11 | 12>(11);
   const [autopsy, setAutopsy] = useState<PeakAutopsyResponse | null>(null);
 
@@ -152,10 +177,12 @@ export function FourQuadrantView({
         opts
       ),
       getJson<PQAnomaliesResponse>(`${apiBase}/api/pq/anomalies?week_index=${weekIndex}`, opts),
+      getJson<PQWatchdogResponse>(`${apiBase}/api/pq/watchdog?week_index=${weekIndex}`, opts),
     ])
-      .then(([tr, anom]) => {
+      .then(([tr, anom, wd]) => {
         setTraceRes(tr);
         setAnomalies(anom);
+        setWatchdog(wd);
         setError(null);
         setLoading(false);
       })
@@ -220,6 +247,27 @@ export function FourQuadrantView({
       setCfLoading(false);
     }
   };
+
+  const runColdStart = async () => {
+    setCsLoading(true);
+    setCsError(null);
+    try {
+      const res = await getJson<ColdStartForecastResponse>(
+        `${apiBase}/api/pq/cold-start-forecast?history_days=${csDays}&horizon_steps=${csHorizon}&prefer_tsfm=${csPreferTsfm}`
+      );
+      setCsResult(res);
+    } catch (err) {
+      console.error("Cold-start forecast failed:", err);
+      setCsError("Couldn’t run the cold-start forecast. Check the backend log and retry.");
+    } finally {
+      setCsLoading(false);
+    }
+  };
+
+  const coldStartOption = useMemo(
+    () => (csResult ? buildColdStartChart(csResult.forecast) : null),
+    [csResult]
+  );
 
   const rows = summary?.controllers ?? [];
   const activeRow = rows.find((r) => r.controller === controller);
@@ -937,16 +985,26 @@ export function FourQuadrantView({
         </section>
 
         <section className="ems-panel">
-          <h2>Power quality and 2D conformal audit</h2>
-          <p className="ems-note">
-            Week {weekIndex + 1} intervals exceeding the 90% calibrated (P, Q) Mahalanobis ellipse.
-          </p>
+          <div className="fq-diag-head">
+            <div>
+              <h2>SCADA power-quality watchdog</h2>
+              <p className="ems-note">
+                Week {weekIndex + 1} fault classification and inverter dispatch safety gate.
+              </p>
+            </div>
+            {watchdog && (
+              <span className={`fq-tag ${SAFETY_MODE_META[watchdog.dispatch_safety_mode].tone}`}>
+                {SAFETY_MODE_META[watchdog.dispatch_safety_mode].label}
+              </span>
+            )}
+          </div>
 
-          {!anomalies ? (
-            <p className="ems-empty">Loading conformal audit.</p>
+          {!watchdog || !anomalies ? (
+            <p className="ems-empty">Loading SCADA watchdog audit.</p>
           ) : (
             <>
-              <div className="fq-summary-box" style={{ marginTop: 12 }}>
+              <div className="fq-summary-box">
+                <p>{watchdog.safety_reason}</p>
                 <div className="fq-meta-strip">
                   <span>Worst baseline PF: <strong>{anomalies.worst_active_pf.toFixed(3)}</strong></span>
                   <span>Peak lagging Q: <strong>{anomalies.peak_lagging_q_kvar.toFixed(1)} kVAr</strong></span>
@@ -954,30 +1012,53 @@ export function FourQuadrantView({
                 </div>
               </div>
 
-              {anomalies.top_anomaly_events.length === 0 ? (
-                <p className="ems-empty">No 2D conformal anomalies exceeded the threshold this week.</p>
+              <dl className="fq-fault-strip">
+                <div>
+                  <dt>Meter corruption</dt>
+                  <dd>{watchdog.fault_counts.METER_TELEMETRY_CORRUPTION ?? 0}</dd>
+                </div>
+                <div>
+                  <dt>Capacitor trips</dt>
+                  <dd>{watchdog.fault_counts.CAPACITOR_BANK_TRIP ?? 0}</dd>
+                </div>
+                <div>
+                  <dt>Inductive drift</dt>
+                  <dd>{watchdog.fault_counts.INDUCTIVE_DRIFT_OR_MOTOR_FAULT ?? 0}</dd>
+                </div>
+                <div>
+                  <dt>Furnace surges</dt>
+                  <dd>{watchdog.fault_counts.UNFORECAST_FURNACE_SURGE ?? 0}</dd>
+                </div>
+              </dl>
+
+              {watchdog.top_fault_events.length === 0 ? (
+                <p className="ems-empty">No SCADA power-quality faults detected in this week.</p>
               ) : (
                 <div className="ems-scroll">
                   <table className="is-numeric fq-table">
                     <thead>
                       <tr>
                         <th>Timestamp</th>
+                        <th>Fault</th>
                         <th>Active P</th>
                         <th>Reactive Q</th>
-                        <th>Apparent S</th>
                         <th>PF</th>
-                        <th>Ellipse ratio</th>
+                        <th>Ellipse</th>
+                        <th>Recommended action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {anomalies.top_anomaly_events.map((ev) => (
-                        <tr key={ev.timestamp}>
+                      {watchdog.top_fault_events.map((ev, idx) => (
+                        <tr key={`${ev.timestamp}-${idx}`}>
                           <td>{ev.timestamp.slice(5, 16)}</td>
+                          <td>{FAULT_LABELS[ev.fault_type] ?? ev.fault_type}</td>
                           <td>{ev.actual_p_kw.toFixed(1)} kW</td>
                           <td>{ev.actual_q_kvar.toFixed(1)} kVAr</td>
-                          <td>{ev.actual_s_kva.toFixed(1)} kVA</td>
                           <td>{ev.power_factor.toFixed(3)}</td>
                           <td>{ev.conformal_ellipse_ratio.toFixed(2)}×</td>
+                          <td className="fq-action-cell" style={{ textAlign: "left" }}>
+                            {ev.recommended_action}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -988,6 +1069,118 @@ export function FourQuadrantView({
           )}
         </section>
       </div>
+
+      {/* Day-1 Cold-Start Forecaster (Chronos-2 -> 30-Day XGBoost Promotion Gate) */}
+      <section className="ems-panel">
+        <div className="fq-diag-head">
+          <div>
+            <h2>Day-1 cold-start forecaster</h2>
+            <p className="ems-note">
+              Sites with under 30 days of meter history run zero-shot Chronos-2; sites at 30 days or more
+              qualify for site-tuned two-regime XGBoost with 2D conformal reserves.
+            </p>
+          </div>
+          {csResult && (
+            <span
+              className={`fq-tag ${
+                csResult.lifecycle_stage === "READY_FOR_SITE_XGBOOST" ? "is-ok" : "is-warn"
+              }`}
+            >
+              {csResult.lifecycle_stage === "READY_FOR_SITE_XGBOOST"
+                ? "Ready for site XGBoost"
+                : "Cold-start zero-shot"}
+            </span>
+          )}
+        </div>
+
+        <form
+          className="fq-cold-controls"
+          onSubmit={(e) => {
+            e.preventDefault();
+            runColdStart();
+          }}
+        >
+          <label>
+            Available meter history
+            <select value={csDays} onChange={(e) => setCsDays(Number(e.target.value))}>
+              <option value={3}>3 days (Day-3 site)</option>
+              <option value={7}>7 days (Week-1 site)</option>
+              <option value={14}>14 days (Week-2 site)</option>
+              <option value={30}>30 days (Promotion gate)</option>
+              <option value={45}>45 days (Mature site)</option>
+            </select>
+          </label>
+
+          <label>
+            Forecast horizon
+            <select value={csHorizon} onChange={(e) => setCsHorizon(Number(e.target.value))}>
+              <option value={48}>12 hours (48 intervals)</option>
+              <option value={96}>24 hours (96 intervals)</option>
+            </select>
+          </label>
+
+          <label className="fq-check" style={{ paddingBottom: 8 }}>
+            <input
+              type="checkbox"
+              checked={csPreferTsfm}
+              onChange={(e) => setCsPreferTsfm(e.target.checked)}
+            />
+            Use zero-shot Chronos-2 (uncheck for fast seasonal fallback)
+          </label>
+
+          <button type="submit" className="ems-btn is-primary" disabled={csLoading}>
+            <Play size={15} />
+            {csLoading ? "Forecasting" : "Run cold-start forecast"}
+          </button>
+        </form>
+
+        <div className={`ems-progress ${csLoading ? "is-on" : ""}`} />
+
+        {csError && (
+          <div className="ems-alert" role="alert">
+            <span>{csError}</span>
+            <button type="button" className="ems-btn" onClick={runColdStart}>
+              <RotateCw size={14} /> Retry
+            </button>
+          </div>
+        )}
+
+        {csResult && coldStartOption ? (
+          <div className={`ems-result ${csLoading ? "is-busy" : ""}`}>
+            <dl className="ems-facts is-result">
+              <div>
+                <dt>Predicted P50 peak</dt>
+                <dd>{csResult.summary.peak_p50_kw.toFixed(1)} kW</dd>
+                <dd className="ems-note">Mean {csResult.summary.mean_p50_kw.toFixed(1)} kW</dd>
+              </div>
+              <div>
+                <dt>Predicted S50 peak</dt>
+                <dd>{csResult.summary.peak_s50_kva.toFixed(1)} kVA</dd>
+                <dd className="ems-note">Apparent median demand</dd>
+              </div>
+              <div>
+                <dt>Predicted S90 risk</dt>
+                <dd>{csResult.summary.peak_s90_kva.toFixed(1)} kVA</dd>
+                <dd className="ems-note">Upper 90% apparent envelope</dd>
+              </div>
+              <div>
+                <dt>Active engine</dt>
+                <dd style={{ fontSize: 16, lineHeight: 1.4 }}>{csResult.engine_used}</dd>
+                <dd className="ems-note">
+                  {csResult.history_days} of {csResult.promotion_threshold_days} days to promotion
+                </dd>
+              </div>
+            </dl>
+            <EChart option={coldStartOption} height="300px" />
+          </div>
+        ) : (
+          <p className="ems-empty">
+            {csLoading
+              ? "Running zero-shot multivariate forecast."
+              : "Choose a simulated site history length and run a cold-start forecast."}
+          </p>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { Counterfactual4QChartPayload, PQTraceRecord } from "../types";
-
+import type { ColdStartForecastResponse } from "../types";
 const C = {
   ink: "#14181d",
   mute: "#5d6672",
@@ -327,5 +327,77 @@ export function extractChartSeries(
     optimizedPf: records.map((r) => r.pf_grid),
     socPct: records.map((r) => r.soc_pct),
     pqPoints,
+  };
+}
+
+/**
+ * Day-1 Cold-Start zero-shot quantile forecast (P10, P50, P90 active power + Q50 reactive power).
+ */
+export function buildColdStartChart(forecast: ColdStartForecastResponse["forecast"]) {
+  const n = forecast.p50.length;
+  const xLabels = Array.from({ length: n }, (_, i) => {
+    const mins = (i + 1) * 15;
+    const h = String(Math.floor(mins / 60)).padStart(2, "0");
+    const m = String(mins % 60).padStart(2, "0");
+    return `+${h}:${m}`;
+  });
+
+  return {
+    backgroundColor: "transparent",
+    textStyle: { fontFamily: FONT },
+    animationDuration: reducedMotion() ? 0 : 750,
+    animationEasing: "cubicOut" as const,
+    tooltip: { trigger: "axis", ...tooltipBase },
+    legend: legendBase,
+    grid: { left: 48, right: 16, top: narrow() ? 70 : 48, bottom: 32 },
+    xAxis: {
+      type: "category",
+      data: xLabels,
+      axisLine: { lineStyle: { color: C.line } },
+      axisTick: { show: false },
+      axisLabel: { ...axisText, hideOverlap: true },
+    },
+    yAxis: {
+      type: "value",
+      name: "kW / kVAr",
+      nameTextStyle: axisText,
+      axisLabel: axisText,
+      splitLine: { lineStyle: { color: C.line } },
+    },
+    series: [
+      {
+        name: "Active P90 bound (kW)",
+        type: "line",
+        data: forecast.p90.map(f1),
+        showSymbol: false,
+        itemStyle: { color: C.risk },
+        lineStyle: { color: C.risk, width: 1.2, type: "dashed" as const },
+      },
+      {
+        name: "Active P50 median (kW)",
+        type: "line",
+        data: forecast.p50.map(f1),
+        showSymbol: false,
+        itemStyle: { color: C.grid },
+        lineStyle: { color: C.grid, width: 2 },
+        areaStyle: { color: "rgba(31, 95, 174, 0.08)" },
+      },
+      {
+        name: "Active P10 bound (kW)",
+        type: "line",
+        data: forecast.p10.map(f1),
+        showSymbol: false,
+        itemStyle: { color: C.load },
+        lineStyle: { color: C.load, width: 1.1, type: "dotted" as const },
+      },
+      {
+        name: "Reactive Q50 median (kVAr)",
+        type: "line",
+        data: forecast.q50.map(f1),
+        showSymbol: false,
+        itemStyle: { color: C.charge },
+        lineStyle: { color: C.charge, width: 1.6 },
+      },
+    ],
   };
 }

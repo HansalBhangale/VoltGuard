@@ -332,3 +332,53 @@ export interface CopilotStatusResponse {
   ollama_models: string[];
   registered_tools: string[];
 }
+
+export interface PQWatchdogFaultEvent {
+  timestamp: string;
+  fault_type:
+    | "METER_TELEMETRY_CORRUPTION"
+    | "CAPACITOR_BANK_TRIP"
+    | "INDUCTIVE_DRIFT_OR_MOTOR_FAULT"
+    | "UNFORECAST_FURNACE_SURGE";
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
+  actual_p_kw: number;
+  actual_q_kvar: number;
+  power_factor: number;
+  conformal_ellipse_ratio: number;
+  recommended_action: string;
+}
+
+export interface PQWatchdogResponse {
+  week_index: number;
+  dispatch_safety_mode:
+    | "NORMAL_4Q_SOCP"
+    | "CONSERVATIVE_RESERVE_GUARD"
+    | "SAFE_PASSIVE_FALLBACK";
+  safety_reason: string;
+  total_intervals: number;
+  fault_counts: Record<string, number>;
+  top_fault_events: PQWatchdogFaultEvent[];
+}
+
+export interface ColdStartForecastResponse {
+  lifecycle_stage: "COLD_START_ZERO_SHOT" | "READY_FOR_SITE_XGBOOST";
+  history_days: number;
+  promotion_threshold_days: number;
+  horizon_steps: number;
+  engine_used: string;
+  fallback_reason: string | null;
+  summary: {
+    peak_p50_kw: number;
+    peak_s50_kva: number;
+    peak_s90_kva: number;
+    mean_p50_kw: number;
+  };
+  forecast: {
+    p10: number[];
+    p50: number[];
+    p90: number[];
+    q10: number[];
+    q50: number[];
+    q90: number[];
+  };
+}

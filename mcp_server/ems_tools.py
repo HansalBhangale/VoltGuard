@@ -11,6 +11,8 @@ from forecasting.conformal_2d import ConformalEllipse2D
 from forecasting.train_dfl_policy import build_conformal_reserve_horizon
 from optimizer.battery_env import BESSEnv, compute_4q_billing_kpis, get_tou_prices
 from optimizer.socp_solver import FourQuadrantSOCPSolver, four_quadrant_realtime_guard
+from diagnostics.pq_watchdog import WatchdogThresholds, evaluate_pq_watchdog
+from diagnostics.cold_start_tsfm import forecast_cold_start_pq
 
 PROCESSED_DIR = Path("data/processed")
 STEPS_PER_WEEK = 672
@@ -567,6 +569,49 @@ def recommend_bess_sizing(
         "all_configurations": rows,
     }
 
+def diagnose_pq_faults(week_index: int = 2, mahalanobis_ratio_thresh: float = 1.0) -> dict[str, Any]:
+    """Run SCADA Power-Quality Fault Watchdog (capacitor trips, inductive drift, meter corruption)."""
+    art = _load_artifacts()
+    fc = art["forecasts"]
+    conf2d: ConformalEllipse2D = art["conf2d"]
+
+    n_total = len(fc["actual_p"])
+    wk = int(np.clip(week_index, 0, max(0, (n_total - 1) // STEPS_PER_WEEK)))
+    lo = wk * STEPS_PER_WEEK
+    hi = min(lo + STEPS_PER_WEEK, n_total)
+
+    res = evaluate_pq_watchdog(
+        timestamps=fc["timestamps"][lo:hi].to_numpy(),
+        p_actual=fc["actual_p"][lo:hi],
+        q_actual=fc["actual_q"][lo:hi],
+        p_pred=fc["dfl_p50"][lo:hi, 0],
+        q_pred=fc["dfl_q50"][lo:hi, 0],
+        conformal_mean=conf2d.mean[0],
+        conformal_inv_cov=conf2d.inv_cov[0],
+        conformal_radius=float(conf2d.radii[0]),
+        thresholds=WatchdogThresholds(mahalanobis_ratio_thresh=float(mahalanobis_ratio_thresh)),
+    )
+    res["week_index"] = wk
+    return res
+
+
+def forecast_cold_start_site(
+    history_days: int = 7,
+    horizon_steps: int = 96,
+    prefer_tsfm: bool = True,
+) -> dict[str, Any]:
+    """Simulate Day-1 onboarding with limited meter history using Chronos-2 zero-shot TSFM."""
+    art = _load_artifacts()
+    fc = art["forecasts"]
+    n_steps = int(np.clip(history_days * 96, 96, len(fc["actual_p"])))
+
+    return forecast_cold_start_pq(
+        timestamps=fc["timestamps"][:n_steps],
+        p_history_kw=fc["actual_p"][:n_steps],
+        q_history_kvar=fc["actual_q"][:n_steps],
+        horizon_steps=int(np.clip(horizon_steps, 4, 192)),
+        prefer_tsfm=prefer_tsfm,
+    )
 
 # Tool registry & OpenAI/Ollama/Gemini-compatible JSON schemas for agents/copilot.py
 TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
@@ -574,6 +619,7 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "diagnose_peak_ratchet": diagnose_peak_ratchet,
     "run_4q_counterfactual": run_4q_counterfactual,
     "audit_power_quality_anomalies": audit_power_quality_anomalies,
+    "diagnose_pq_faults": diagnose_pq_faults,
     "recommend_bess_sizing": recommend_bess_sizing,
 }
 
@@ -659,6 +705,23 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "mahalanobis_ratio_thresh": {
                         "type": "number",
                         "description": "Conformal radius multiplier threshold (1.0 = 90% ellipse boundary).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "diagnose_pq_faults",
+            "description": "Diagnose power-quality faults, including capacitor-bank trips, inductive drift, and meter corruption, using the SCADA watchdog and 2D conformal anomaly detection.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "week_index": {"type": "integer", "description": "Holdout week index 0-8 (default 2)."},
+                    "mahalanobis_ratio_thresh": {
+                        "type": "number",
+                        "description": "Conformal radius multiplier threshold (default 1.0).",
                     },
                 },
             },
