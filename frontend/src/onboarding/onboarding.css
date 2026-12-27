@@ -1,0 +1,193 @@
+/* Scoped Pillar 1 styles (BYOD CSV + Utility Bill Compiler & CFO Report).
+   Inherits core tokens from .ems in dashboard.css; uses new-work easing curve. */
+
+.onb-root {
+  --ease-onb: cubic-bezier(0.23, 1, 0.32, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.onb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.onb-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.onb-field > span {
+  font-size: 12.5px;
+  color: var(--mute);
+  font-weight: 550;
+}
+
+.onb-field input[type="text"],
+.onb-field input[type="number"],
+.onb-field select,
+.onb-field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid #cdd2d9;
+  border-radius: 8px;
+  font: inherit;
+  line-height: 1.45;
+}
+
+.onb-field textarea {
+  resize: vertical;
+  min-height: 92px;
+}
+
+.onb-dropzone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px dashed #b9c1cb;
+  border-radius: 10px;
+  background: var(--bg);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.onb-dropzone.is-over {
+  border-color: var(--grid);
+  background: #edf3fb;
+}
+
+.onb-dropzone.has-file {
+  border-style: solid;
+  border-color: #9fcdc6;
+  background: #eef7f5;
+}
+
+.onb-dropzone input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.onb-drop-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.onb-inline-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.onb-spec-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.onb-clauses {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--mute);
+  max-width: 65ch;
+}
+
+.onb-shifts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.onb-shift-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.onb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.onb-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.onb-warn-box {
+  padding: 10px 14px;
+  background: #fff1ea;
+  border: 1px solid #f3bda3;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.onb-chart-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .onb-dropzone:hover {
+    border-color: var(--ink);
+    background: var(--surface);
+  }
+}
+
+@media (max-width: 920px) {
+  .onb-grid,
+  .onb-chart-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .onb-spec-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .onb-inline-row,
+  .onb-spec-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onb-dropzone {
+    transition: none !important;
+  }
+}

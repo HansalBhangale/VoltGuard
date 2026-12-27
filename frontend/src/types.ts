@@ -506,3 +506,103 @@ export interface MarketPVADRResponse {
     pq_circle_points: [number, number][];
   };
 }
+
+
+// ==============================================================================
+// PILLAR 1: BYOD CSV + UTILITY BILL COMPILER & CFO REPORT TYPES
+// ==============================================================================
+
+export interface CompiledTariffSpec {
+  utility_name: string;
+  currency_symbol: string;
+  billing_basis: "kVA" | "kW";
+  off_peak_rate: number;
+  mid_peak_rate: number;
+  on_peak_rate: number;
+  on_peak_hours: number[];
+  mid_peak_hours: number[];
+  weekend_is_off_peak: boolean;
+  demand_charge_per_kva: number;
+  pf_penalty_threshold: number;
+  pf_penalty_per_kvarh: number;
+}
+
+export interface CompiledShiftConstraint {
+  label: string;
+  start_hour: number;
+  end_hour: number;
+  action: "protected_melt_window" | "shiftable_to_off_peak" | "maintenance_shutdown";
+  notes: string;
+}
+
+export interface CompiledPlantSpec {
+  plant_name: string;
+  tariff: CompiledTariffSpec;
+  shift_constraints: CompiledShiftConstraint[];
+  extracted_clauses: string[];
+  compiler_engine: string;
+  confidence_pct: number;
+  warnings: string[];
+}
+
+export interface OnboardingSampleResponse {
+  plant_name: string;
+  bill_text: string;
+  shift_notes: string;
+}
+
+export interface BYODSizingRow {
+  capacity_kwh: number;
+  s_max_kva: number;
+  capex_usd: number;
+  baseline_peak: number;
+  optimized_peak: number;
+  peak_cut: number;
+  baseline_pf_violation_pct: number;
+  optimized_pf_violation_pct: number;
+  ceiling_annual_savings_usd: number;
+  expected_annual_savings_usd: number;
+  simple_payback_years: number | null;
+  circle_compliant: boolean;
+  max_inverter_s_kva: number;
+}
+
+export interface BYODPlantAnalysisResponse {
+  plant_name: string;
+  solve_time_ms: number;
+  report_id: string;
+  compiled_spec: CompiledPlantSpec;
+  data_audit: {
+    intervals: number;
+    history_days: number;
+    window_start: string;
+    window_end: string;
+    lifecycle_stage: "COLD_START_ZERO_SHOT" | "READY_FOR_SITE_XGBOOST";
+    promotion_threshold_days: number;
+    mapped_columns: {
+      timestamp: string | null;
+      active_p: string | null;
+      reactive_q: string | null;
+      power_factor: string | null;
+    };
+    ingestion_notes: string[];
+    peak_plant_kva: number;
+    mean_plant_kw: number;
+  };
+  watchdog: {
+    dispatch_safety_mode:
+      | "NORMAL_4Q_SOCP"
+      | "CONSERVATIVE_RESERVE_GUARD"
+      | "SAFE_PASSIVE_FALLBACK";
+    safety_reason: string;
+    fault_counts: Record<string, number>;
+  };
+  assumptions: {
+    capex_per_kwh: number;
+    max_payback_years: number;
+    realized_capture_ratio_pct: number;
+  };
+  recommended_bess: BYODSizingRow;
+  sizing_sweep: BYODSizingRow[];
+  chart_payload: Counterfactual4QChartPayload;
+}

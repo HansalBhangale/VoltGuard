@@ -14,6 +14,17 @@ from agents.copilot import VoltGuardCopilot
 from config import PlantSimulationConfig
 from mcp_server import ems_tools
 from optimizer.run_benchmarks import simulate_controller
+import uuid
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
+from onboarding.bill_compiler import (
+    CompiledPlantSpec,
+    SAMPLE_SHIFT_NOTES,
+    SAMPLE_UTILITY_BILL_TEXT,
+    compile_utility_bill,
+)
+from onboarding.byod_pipeline import generate_sample_factory_csv, run_byod_plant_analysis
+from onboarding.cfo_report import build_cfo_pdf_report
 
 PROCESSED_DIR = Path("data/processed")
 
@@ -403,3 +414,111 @@ def post_copilot_ask(req: CopilotAskRequest):
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Copilot error: {type(exc).__name__}: {exc}")
+
+
+# ==============================================================================
+# PILLAR 1: BYOD CSV + UTILITY BILL COMPILER & CFO PDF REPORT ENDPOINTS
+# ==============================================================================
+
+_CFO_REPORT_CACHE: dict[str, tuple[str, bytes]] = {}
+
+
+@app.get("/api/onboarding/sample")
+def get_onboarding_sample():
+    """Return realistic sample utility bill text and shift notes for instant testing."""
+    return {
+        "plant_name": "Apex Precision Foundry (Furnace Bay 2)",
+        "bill_text": SAMPLE_UTILITY_BILL_TEXT.strip(),
+        "shift_notes": SAMPLE_SHIFT_NOTES,
+    }
+
+
+@app.get("/api/onboarding/sample-csv")
+def get_onboarding_sample_csv(days: int = Query(14, ge=3, le=45)):
+    """Download a realistic 15-minute industrial AMR CSV (P, Q, PF) for drag-and-drop testing."""
+    csv_str = generate_sample_factory_csv(days=days)
+    return Response(
+        content=csv_str.encode("utf-8"),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="voltguard_sample_plant_{days}d.csv"'},
+    )
+
+
+@app.post("/api/onboarding/compile-tariff")
+async def post_compile_tariff(
+    plant_name: str = Form("Industrial Plant"),
+    bill_text: str = Form(""),
+    shift_notes: str = Form(""),
+    provider: Literal["auto", "ollama", "gemini", "regex"] = Form("auto"),
+    bill_pdf: Optional[UploadFile] = File(None),
+):
+    """Compile a utility bill PDF or tariff clauses + shift notes into a validated CompiledPlantSpec."""
+    pdf_bytes = await bill_pdf.read() if bill_pdf is not None else None
+    try:
+        spec = compile_utility_bill(
+            bill_text=bill_text,
+            pdf_bytes=pdf_bytes,
+            shift_notes=shift_notes,
+            plant_name=plant_name,
+            provider=provider,
+        )
+        return spec.model_dump()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Tariff compilation failed: {exc}")
+
+
+@app.post("/api/onboarding/analyze-plant")
+async def post_analyze_plant(
+    compiled_spec_json: str = Form(...),
+    capex_per_kwh: float = Form(320.0),
+    max_payback_years: float = Form(4.0),
+    use_sample_csv: bool = Form(False),
+    sample_days: int = Form(14),
+    meter_csv: Optional[UploadFile] = File(None),
+):
+    """Run BYOD 15-min CSV ingestion, SCADA Watchdog, 4-config CLARABEL 4Q-SOCP sweep & CFO PDF build."""
+    try:
+        spec = CompiledPlantSpec.model_validate_json(compiled_spec_json)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid compiled_spec_json: {exc}")
+
+    if meter_csv is not None:
+        csv_bytes = await meter_csv.read()
+    elif use_sample_csv:
+        csv_bytes = generate_sample_factory_csv(days=int(np.clip(sample_days, 3, 45))).encode("utf-8")
+    else:
+        raise HTTPException(status_code=400, detail="Upload a meter CSV file or set use_sample_csv=true.")
+
+    try:
+        result = run_byod_plant_analysis(
+            csv_bytes=csv_bytes,
+            spec=spec,
+            capex_per_kwh=float(np.clip(capex_per_kwh, 150.0, 900.0)),
+            max_payback_years=float(np.clip(max_payback_years, 1.0, 15.0)),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    pdf_bytes = build_cfo_pdf_report(result)
+    report_id = uuid.uuid4().hex[:12]
+    safe_name = "".join(c if c.isalnum() else "_" for c in spec.plant_name).strip("_") or "plant"
+    _CFO_REPORT_CACHE[report_id] = (f"VoltGuard_CFO_Report_{safe_name}.pdf", pdf_bytes)
+    if len(_CFO_REPORT_CACHE) > 25:
+        _CFO_REPORT_CACHE.pop(next(iter(_CFO_REPORT_CACHE)))
+
+    result["report_id"] = report_id
+    return result
+
+
+@app.get("/api/onboarding/report/{report_id}")
+def get_cfo_report(report_id: str):
+    """Download the generated CFO Feasibility PDF report."""
+    item = _CFO_REPORT_CACHE.get(report_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Report not found or expired. Re-run plant analysis.")
+    filename, pdf_bytes = item
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

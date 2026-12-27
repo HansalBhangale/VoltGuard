@@ -17,6 +17,7 @@ import { FourQuadrantView } from "./fourq/FourQuadrantView";
 import type { AppliedCounterfactual } from "./fourq/FourQuadrantView";
 import "./fourq/fourq.css";
 import { MarketView } from "./market/MarketView";
+import { OnboardingView } from "./onboarding/OnboardingView";
 
 const API_BASE = "http://localhost:8000";
 
@@ -30,10 +31,11 @@ const CONTROLLERS = [
 ];
 const nameOf = (id: string) => CONTROLLERS.find((c) => c.id === id)?.label ?? id;
 
-type Tab = "4q" | "market" | "monitor" | "benchmark" | "sandbox";
+type Tab = "4q" | "market" | "onboard" | "monitor" | "benchmark" | "sandbox";
 const TABS: { id: Tab; label: string }[] = [
   { id: "4q", label: "4-Quadrant" },
   { id: "market", label: "Market & PV" },
+  { id: "onboard", label: "Onboard plant" },
   { id: "monitor", label: "Dispatch" },
   { id: "benchmark", label: "Benchmarks" },
   { id: "sandbox", label: "Sandbox" },
@@ -423,6 +425,8 @@ export default function App() {
           />
         )}
         {tab === "market" && <MarketView apiBase={API_BASE} />}
+
+        {tab === "onboard" && <OnboardingView apiBase={API_BASE} />}
 
         {tab === "monitor" && (
           <div className="ems-view">
