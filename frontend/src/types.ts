@@ -111,3 +111,224 @@ export interface SandboxResponse {
   simple_payback_years: number | null;
   records: TraceRecord[];
 }
+
+
+// ==============================================================================
+// v2 4-QUADRANT CONTROL ROOM & VOLTGUARD COPILOT TYPES
+// ==============================================================================
+
+export interface Controller4QRow {
+  controller: string;
+  energy_cost_usd: number;
+  demand_cost_kva_usd: number;
+  pf_penalty_cost_usd: number;
+  degradation_cost_usd: number;
+  carbon_cost_usd?: number;
+  total_cost_usd: number;
+  avg_monthly_peak_kva: number;
+  pf_violation_pct: number;
+  min_active_pf?: number;
+  equivalent_full_cycles: number;
+  savings_usd: number;
+  savings_pct: number;
+  oracle_capture_pct: number;
+}
+
+export interface PQSummaryResponse {
+  dataset: string;
+  hardware: string;
+  sorted_by: string;
+  controllers: Controller4QRow[];
+  total_weeks: number;
+  available_controllers: string[];
+  default_s_max_kva: number;
+}
+
+export interface PQTraceRecord {
+  timestamp: string;
+  controller: string;
+  month: number;
+  tou_price: number;
+  actual_s_kva: number;
+  s_grid_kva: number;
+  baseline_s_kva?: number;
+  pf_grid: number;
+  baseline_pf?: number;
+  soc_pct: number;
+  p_charge_kw: number;
+  p_discharge_kw: number;
+  q_inv_kvar: number;
+  actual_p_kw?: number;
+  actual_q_kvar?: number;
+  p_grid_kw?: number;
+  q_grid_kvar?: number;
+}
+
+export interface PQTracesResponse {
+  controller: string;
+  week_index: number;
+  s_max_kva: number;
+  window_start: string;
+  window_end: string;
+  pq_circle_points: [number, number][];
+  records: PQTraceRecord[];
+}
+
+export interface PeakAutopsyWindowRow {
+  timestamp: string;
+  tou_price: number;
+  tou_period: "ON_PEAK" | "MID_PEAK" | "OFF_PEAK";
+  actual_s_kva: number;
+  grid_s_kva: number;
+  soc_pct: number;
+  p_discharge_kw: number;
+  q_inv_kvar: number;
+  pf_grid: number;
+}
+
+export interface PeakAutopsyResponse {
+  controller: string;
+  month: number;
+  peak_timestamp: string;
+  peak_grid_kva: number;
+  oracle_peak_kva: number;
+  gap_to_oracle_kva: number;
+  gap_monthly_cost_usd: number;
+  actual_plant_s_kva: number;
+  soc_at_peak_pct: number;
+  inverter_utilization_kva: number;
+  root_cause: string;
+  explanation: string;
+  context_window: PeakAutopsyWindowRow[];
+}
+
+export interface PQAnomalyEvent {
+  timestamp: string;
+  actual_p_kw: number;
+  actual_q_kvar: number;
+  actual_s_kva: number;
+  power_factor: number;
+  conformal_ellipse_ratio: number;
+}
+
+export interface PQAnomaliesResponse {
+  week_index: number;
+  window_start: string;
+  window_end: string;
+  active_intervals: number;
+  pf_below_90_pct: number;
+  worst_active_pf: number;
+  peak_lagging_q_kvar: number;
+  conformal_anomaly_count: number;
+  conformal_anomaly_pct: number;
+  top_anomaly_events: PQAnomalyEvent[];
+}
+
+export interface Counterfactual4QRequest {
+  week_index: number;
+  capacity_kwh: number;
+  s_max_kva: number;
+  load_spike_pct: number;
+  tariff_peak_mult: number;
+  demand_charge_per_kva: number;
+  pf_penalty_per_kvarh: number;
+  carbon_price_per_tonne: number;
+  shift_start_hour?: number | null;
+  shift_end_hour?: number | null;
+  shift_delta_hours: number;
+  use_conformal_reserve: boolean;
+  capex_per_kwh: number;
+}
+
+export interface Counterfactual4QChartPayload {
+  type: "4q_counterfactual";
+  s_max_kva: number;
+  timestamps: string[];
+  baseline_s_kva: number[];
+  optimized_s_kva: number[];
+  baseline_pf: number[];
+  optimized_pf: number[];
+  soc_pct: number[];
+  pq_circle_points: [number, number][];
+}
+
+export interface Counterfactual4QResponse {
+  week_index: number;
+  window_start: string;
+  window_end: string;
+  solve_time_ms: number;
+  hardware: {
+    capacity_kwh: number;
+    s_max_kva: number;
+    capex_per_kwh_usd: number;
+    total_capex_usd: number;
+  };
+  baseline_no_bess: Controller4QRow;
+  optimized_4q_socp: Controller4QRow;
+  delta: {
+    week_bill_saved_usd: number;
+    week_savings_pct: number;
+    peak_kva_shaved: number;
+    pf_violations_eliminated_pct: number;
+    annualized_savings_usd: number;
+    simple_payback_years: number | null;
+  };
+  chart_payload?: Counterfactual4QChartPayload;
+}
+
+export interface Sizing4QConfigRow {
+  capacity_kwh: number;
+  s_max_kva: number;
+  capex_usd: number;
+  peak_kva: number;
+  pf_violation_pct: number;
+  annual_savings_usd: number;
+  simple_payback_years: number | null;
+}
+
+export interface Sizing4QResponse {
+  assumptions: {
+    capex_per_kwh_usd: number;
+    demand_charge_per_kva_usd: number;
+    pf_penalty_per_kvarh_usd: number;
+    max_payback_years: number;
+  };
+  fastest_payback_option: Sizing4QConfigRow;
+  best_savings_within_payback_target: Sizing4QConfigRow;
+  all_configurations: Sizing4QConfigRow[];
+}
+
+export interface CopilotTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface CopilotToolTrace {
+  tool: string;
+  args: Record<string, unknown>;
+  result: Record<string, unknown>;
+}
+
+export interface CopilotAskRequest {
+  question: string;
+  history?: CopilotTurn[];
+  provider?: "auto" | "ollama" | "gemini";
+  model?: string | null;
+}
+
+export interface CopilotAskResponse {
+  answer: string;
+  provider: string;
+  model: string;
+  tool_traces: CopilotToolTrace[];
+  chart_payload?: Counterfactual4QChartPayload | null;
+}
+
+export interface CopilotStatusResponse {
+  default_provider: "ollama" | "gemini";
+  default_model: string;
+  gemini_configured: boolean;
+  ollama_online: boolean;
+  ollama_models: string[];
+  registered_tools: string[];
+}

@@ -10,6 +10,12 @@ import type {
   TraceRecord,
 } from "./types";
 import "./dashboard.css";
+import "./fourq/fourq.css";
+import { MessageSquare} from "lucide-react";
+import { CopilotDrawer } from "./fourq/CopilotDrawer";
+import { FourQuadrantView } from "./fourq/FourQuadrantView";
+import type { AppliedCounterfactual } from "./fourq/FourQuadrantView";
+import "./fourq/fourq.css";
 
 const API_BASE = "http://localhost:8000";
 
@@ -23,8 +29,9 @@ const CONTROLLERS = [
 ];
 const nameOf = (id: string) => CONTROLLERS.find((c) => c.id === id)?.label ?? id;
 
-type Tab = "monitor" | "benchmark" | "sandbox";
+type Tab = "4q" | "monitor" | "benchmark" | "sandbox";
 const TABS: { id: Tab; label: string }[] = [
+  { id: "4q", label: "4-Quadrant" },
   { id: "monitor", label: "Dispatch" },
   { id: "benchmark", label: "Benchmarks" },
   { id: "sandbox", label: "Sandbox" },
@@ -158,7 +165,9 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>("monitor");
+  const [tab, setTab] = useState<Tab>("4q");
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [applied4Q, setApplied4Q] = useState<AppliedCounterfactual | null>(null);
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [controller, setController] = useState("p50_mpc");
   const [weekIndex, setWeekIndex] = useState(0);
@@ -369,9 +378,18 @@ export default function App() {
             <span>VOLTGUARD</span>
           </div>
           <Segmented label="Views" options={TABS} value={tab} onChange={setTab} />
-          <div className={`ems-status ${error ? "is-down" : summary ? "is-up" : ""}`} role="status">
-            <i />
-            {error ? "Server unreachable" : summary ? "Connected" : "Connecting"}
+          <div className="fq-top-right">
+            <div className={`ems-status ${error ? "is-down" : summary ? "is-up" : ""}`} role="status">
+              <i />
+              {error ? "Server unreachable" : summary ? "Connected" : "Connecting"}
+            </div>
+            <button
+              type="button"
+              className="ems-btn fq-copilot-trigger"
+              onClick={() => setCopilotOpen(true)}
+            >
+              <MessageSquare size={14} /> Copilot
+            </button>
           </div>
         </div>
       </header>
@@ -392,6 +410,15 @@ export default function App() {
               <RotateCw size={14} /> Retry
             </button>
           </div>
+        )}
+
+        {tab === "4q" && (
+          <FourQuadrantView
+            apiBase={API_BASE}
+            appliedOverride={applied4Q}
+            onClearOverride={() => setApplied4Q(null)}
+            onApplyOverride={setApplied4Q}
+          />
         )}
 
         {tab === "monitor" && (
@@ -690,8 +717,17 @@ export default function App() {
 
       <footer className="ems-wrap ems-foot">
         <span>Data: UCI #851 steel industry energy consumption, 15-minute intervals.</span>
-        <span>Forecaster: two-regime XGBoost. Solver: HiGHS.</span>
+        <span>Forecaster: two-regime XGBoost & 2D conformal. Solvers: CLARABEL (4Q SOCP) & HiGHS.</span>
       </footer>
+      <CopilotDrawer
+        open={copilotOpen}
+        apiBase={API_BASE}
+        onClose={() => setCopilotOpen(false)}
+        onApplyChartPayload={(label, payload) => {
+          setApplied4Q({ label, payload });
+          setTab("4q");
+        }}
+      />
     </div>
   );
 }

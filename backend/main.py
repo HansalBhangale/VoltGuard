@@ -1,19 +1,23 @@
 import json
+import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Literal, Optional
 
+import httpx
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from agents.copilot import VoltGuardCopilot
 from config import PlantSimulationConfig
+from mcp_server import ems_tools
 from optimizer.run_benchmarks import simulate_controller
 
 PROCESSED_DIR = Path("data/processed")
 
-app = FastAPI(title="Industrial EMS & BESS Optimizer API", version="1.0.0")
+app = FastAPI(title="VoltGuard 4-Quadrant Industrial EMS API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -23,7 +27,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Load Cached Artifacts on Startup ---
+# --- Load Cached v1 Artifacts on Startup ---
 with open(PROCESSED_DIR / "forecast_metrics.json") as f:
     FORECAST_METRICS = json.load(f)
 
@@ -42,13 +46,58 @@ ALL_P90 = FORECAST_ARCHIVE["p90"].astype(np.float64)
 STEPS_PER_WEEK = 672  # 7 days * 96 intervals
 
 
+# ==============================================================================
+# REQUEST SCHEMAS
+# ==============================================================================
+
+
 class SandboxRequest(BaseModel):
     config: PlantSimulationConfig = Field(default_factory=PlantSimulationConfig)
     controller: str = Field("p50_mpc", pattern="^(rule_based|p50_mpc|quantile_mpc|oracle|rl_sac)$")
     carbon_price_per_tonne: float = 0.0
     week_index: int = Field(0, ge=0, le=7)
-    spike_pct: float = Field(0.0, ge=0.0, le=50.0)          # Fault injection: +% unpredicted load spike
-    inverter_derate_pct: float = Field(0.0, ge=0.0, le=75.0)  # Fault injection: -% max inverter power
+    spike_pct: float = Field(0.0, ge=0.0, le=50.0)
+    inverter_derate_pct: float = Field(0.0, ge=0.0, le=75.0)
+
+
+class Counterfactual4QRequest(BaseModel):
+    week_index: int = Field(2, ge=0, le=8)
+    capacity_kwh: float = Field(500.0, ge=100.0, le=2500.0)
+    s_max_kva: float = Field(250.0, ge=50.0, le=1000.0)
+    load_spike_pct: float = Field(0.0, ge=-30.0, le=60.0)
+    tariff_peak_mult: float = Field(1.0, ge=0.5, le=3.0)
+    demand_charge_per_kva: float = Field(18.0, ge=5.0, le=60.0)
+    pf_penalty_per_kvarh: float = Field(0.04, ge=0.0, le=0.50)
+    carbon_price_per_tonne: float = Field(0.0, ge=0.0, le=250.0)
+    shift_start_hour: Optional[int] = Field(None, ge=0, le=23)
+    shift_end_hour: Optional[int] = Field(None, ge=1, le=24)
+    shift_delta_hours: int = Field(0, ge=-12, le=12)
+    use_conformal_reserve: bool = True
+    capex_per_kwh: float = Field(320.0, ge=150.0, le=800.0)
+
+
+class Sizing4QRequest(BaseModel):
+    capex_per_kwh: float = Field(320.0, ge=150.0, le=800.0)
+    demand_charge_per_kva: float = Field(18.0, ge=5.0, le=60.0)
+    pf_penalty_per_kvarh: float = Field(0.04, ge=0.0, le=0.50)
+    max_payback_years: float = Field(4.0, ge=1.0, le=15.0)
+
+
+class CopilotTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class CopilotAskRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=2000)
+    history: list[CopilotTurn] = Field(default_factory=list)
+    provider: Literal["auto", "ollama", "gemini"] = "auto"
+    model: Optional[str] = None
+
+
+# ==============================================================================
+# v1 ACTIVE-ONLY ENDPOINTS (Preserved for Backwards Compatibility)
+# ==============================================================================
 
 
 @app.get("/api/summary")
@@ -90,7 +139,6 @@ def get_peak_events(controller: str = Query("p50_mpc")):
         raise HTTPException(status_code=404, detail=f"Unknown controller: {controller}")
 
     diffs = sub["peak_ratchet_kw"].diff().fillna(0.0)
-    # Ignore month-boundary resets (negative diffs)
     jumps = sub[diffs > 15.0].copy()
     jumps["jump_kw"] = diffs[diffs > 15.0].round(1)
     jumps["week_index"] = (jumps.index // STEPS_PER_WEEK).astype(int)
@@ -111,18 +159,15 @@ def run_sandbox_optimization(req: SandboxRequest):
     p50 = ALL_P50[start:end]
     p90 = ALL_P90[start:end]
 
-    # Fault Injection 1: Unpredicted furnace spike (+spike_pct on top 5% load intervals)
     if req.spike_pct > 0:
         high_mask = actual >= np.percentile(actual, 95)
         actual[high_mask] *= (1.0 + req.spike_pct / 100.0)
 
-    # Fault Injection 2: Inverter derating
     cfg = req.config.model_copy(deep=True)
     cfg.tariff.carbon_price_per_tonne = req.carbon_price_per_tonne
     if req.inverter_derate_pct > 0:
         cfg.bess.max_power_kw *= (1.0 - req.inverter_derate_pct / 100.0)
 
-    # Baseline (No-BESS) on the exact same stressed week
     _, base_summary = simulate_controller("no_bess", ts, actual, p50, p90, cfg)
     trace_df, opt_summary = simulate_controller(req.controller, ts, actual, p50, p90, cfg)
 
@@ -150,3 +195,167 @@ def run_sandbox_optimization(req: SandboxRequest):
         "simple_payback_years": payback_years,
         "records": trace_df.to_dict(orient="records"),
     }
+
+
+# ==============================================================================
+# v2 4-QUADRANT PHYSICS KERNEL & VOLTGUARD COPILOT ENDPOINTS
+# ==============================================================================
+
+
+@app.get("/api/pq/summary")
+def get_pq_summary(sort_by: str = Query("total_cost_usd")):
+    """7-way Nov-Dec 4-Quadrant ablation summary with Oracle capture ratios."""
+    art = ems_tools._load_artifacts()
+    summary = ems_tools.compare_4q_controllers(sort_by=sort_by)
+    n_steps = len(art["forecasts"]["actual_p"])
+    available_controllers = sorted(art["traces_4q"]["controller"].unique().tolist())
+
+    return {
+        **summary,
+        "total_weeks": max(1, (n_steps + STEPS_PER_WEEK - 1) // STEPS_PER_WEEK),
+        "available_controllers": available_controllers,
+        "default_s_max_kva": ems_tools._get_s_max_kva(PlantSimulationConfig().bess),
+    }
+
+
+@app.get("/api/pq/traces")
+def get_pq_traces(
+    controller: str = Query("dfl_conformal_socp"),
+    week_index: int = Query(2, ge=0, le=8),
+    stride: int = Query(1, ge=1, le=4),
+):
+    """Return 4-Quadrant weekly telemetry + verified P-Q Capability Circle points."""
+    art = ems_tools._load_artifacts()
+    df = art["traces_4q"]
+    sub = df[df["controller"] == controller].reset_index(drop=True)
+    if sub.empty:
+        valid = sorted(df["controller"].unique().tolist())
+        raise HTTPException(status_code=404, detail=f"Unknown 4Q controller '{controller}'. Valid: {valid}")
+
+    start = week_index * STEPS_PER_WEEK
+    end = min(start + STEPS_PER_WEEK, len(sub))
+    if start >= len(sub):
+        raise HTTPException(status_code=400, detail=f"week_index {week_index} out of range.")
+
+    window = sub.iloc[start:end:stride].copy()
+    p_net = (window["p_charge_kw"] - window["p_discharge_kw"]).to_numpy(dtype=np.float64)
+    q_inv = window["q_inv_kvar"].to_numpy(dtype=np.float64)
+
+    pq_circle_points = [
+        [float(np.trunc(p_net[i] * 10.0) / 10.0), float(np.trunc(q_inv[i] * 10.0) / 10.0)]
+        for i in range(len(window))
+    ]
+
+    # Also grab No-BESS baseline on the exact same timestamps for direct PF / kVA overlay
+    base_sub = df[df["controller"] == "no_bess"].reset_index(drop=True)
+    base_win = base_sub.iloc[start:end:stride].reset_index(drop=True)
+
+    window = window.reset_index(drop=True)
+    if len(base_win) == len(window):
+        window["baseline_s_kva"] = base_win["s_grid_kva"].round(2)
+        window["baseline_pf"] = base_win["pf_grid"].round(4)
+
+    window["timestamp"] = window["timestamp"].dt.strftime("%Y-%m-%d %H:%M")
+
+    return {
+        "controller": controller,
+        "week_index": week_index,
+        "s_max_kva": ems_tools._get_s_max_kva(PlantSimulationConfig().bess),
+        "window_start": window["timestamp"].iloc[0],
+        "window_end": window["timestamp"].iloc[-1],
+        "pq_circle_points": pq_circle_points,
+        "records": window.to_dict(orient="records"),
+    }
+
+
+@app.get("/api/pq/diagnose")
+def get_pq_diagnose(
+    controller: str = Query("dfl_conformal_socp"),
+    month: int = Query(11, ge=11, le=12),
+):
+    """Run root-cause peak ratchet autopsy against the 4Q Oracle."""
+    res = ems_tools.diagnose_peak_ratchet(controller=controller, month=month)
+    if "error" in res:
+        raise HTTPException(status_code=400, detail=res["error"])
+    return res
+
+
+@app.get("/api/pq/anomalies")
+def get_pq_anomalies(
+    week_index: int = Query(2, ge=0, le=8),
+    mahalanobis_ratio_thresh: float = Query(1.0, ge=0.5, le=3.0),
+):
+    """Audit PF < 0.90 episodes and 2D Mahalanobis Conformal Ellipse anomalies."""
+    return ems_tools.audit_power_quality_anomalies(
+        week_index=week_index,
+        mahalanobis_ratio_thresh=mahalanobis_ratio_thresh,
+    )
+
+
+@app.post("/api/pq/counterfactual")
+def post_pq_counterfactual(req: Counterfactual4QRequest):
+    """Run live 1-week CLARABEL 4Q-SOCP stress test (hardware, tariff, surge, or shift move)."""
+    return ems_tools.run_4q_counterfactual(**req.model_dump())
+
+
+@app.post("/api/pq/sizing")
+def post_pq_sizing(req: Sizing4QRequest):
+    """Run live 4-config 4Q-SOCP BESS sizing & CapEx payback sweep."""
+    return ems_tools.recommend_bess_sizing(**req.model_dump())
+
+
+@app.get("/api/copilot/status")
+def get_copilot_status():
+    """Check availability of Gemini API and local Ollama models for the VoltGuard Copilot drawer."""
+    gemini_configured = bool(os.getenv("GEMINI_API_KEY", "").strip())
+    ollama_url = os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/")
+    ollama_models: list[str] = []
+    ollama_online = False
+
+    try:
+        with httpx.Client(timeout=1.5) as client:
+            r = client.get(f"{ollama_url}/api/tags")
+            if r.status_code == 200:
+                ollama_online = True
+                ollama_models = [m["name"] for m in r.json().get("models", [])]
+    except Exception:
+        ollama_online = False
+
+    default_provider = "gemini" if gemini_configured else "ollama"
+    default_model = (
+        os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        if default_provider == "gemini"
+        else os.getenv("OLLAMA_MODEL", "qwen3.5:9b")
+    )
+
+    return {
+        "default_provider": default_provider,
+        "default_model": default_model,
+        "gemini_configured": gemini_configured,
+        "ollama_online": ollama_online,
+        "ollama_models": ollama_models,
+        "registered_tools": list(ems_tools.TOOL_FUNCTIONS.keys()),
+    }
+
+
+@app.post("/api/copilot/ask")
+def post_copilot_ask(req: CopilotAskRequest):
+    """Invoke VoltGuard Copilot with verified CLARABEL physics tools and return answer + chart payload."""
+    try:
+        copilot = VoltGuardCopilot(provider=req.provider, model=req.model)
+        history = [turn.model_dump() for turn in req.history]
+        return copilot.ask(req.question, history=history)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except httpx.ConnectError:
+        raise HTTPException(
+            status_code=503,
+            detail="Cannot connect to local Ollama server (http://localhost:11434). Start Ollama or switch provider to 'gemini'.",
+        )
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"LLM provider error ({exc.response.status_code}): {exc.response.text[:300]}",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Copilot error: {type(exc).__name__}: {exc}")
