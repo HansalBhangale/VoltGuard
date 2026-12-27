@@ -17,7 +17,7 @@ Industrial Commercial & Industrial (C&I) electricity bills are governed by three
 2. **Monthly Peak Demand Ratchet (`$/kW`):** Utilities bill **$18/kW** based on the *single highest 15-minute grid import* recorded during the entire billing month. One unmitigated arc-furnace spike permanently ratchets up the month's bill.
 3. **Marginal Grid Carbon Intensity (`gCO₂/kWh`):** Evening peaker ramps carry significantly higher emissions (`540–560 gCO₂/kWh`) than overnight baseload (`360–385 gCO₂/kWh`), exposing heavy industry to Scope 2 carbon pricing.
 
-**PeakForge** optimizes all three using a behind-the-meter Battery Energy Storage System (BESS):
+**voltguard** optimizes all three using a behind-the-meter Battery Energy Storage System (BESS):
 - **10.35% total bill reduction** (`$4,843` saved over the 2-month Nov–Dec holdout; `~$29,000/yr` annualized) on a default `500 kWh / 250 kW` BESS—**more than 2× the savings** of a standard industrial rule-based controller (`4.77%`).
 - **78.7 kW peak demand shaved** (`612.7 kW → 534.0 kW` average monthly peak) across both HiGHS Supervisory MPC and the trained Deep RL (SAC) agent.
 - **Exact LP vs. Model-Free Deep RL Benchmark:** A Soft Actor-Critic (SAC) agent trained with incremental peak-ratchet reward shaping achieves **7.56% savings (`$3,535`)**—beating heuristics by **+58%** and matching MPC's peak cap—while quantifying why exact linear programming still dominates on tight multi-objective ToU + degradation trade-offs.

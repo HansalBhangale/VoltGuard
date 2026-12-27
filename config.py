@@ -11,6 +11,7 @@ class BESSConfig(BaseModel):
     eta_discharge: float = Field(0.95, gt=0.5, le=1.0)
     degradation_cost_per_kwh: float = Field(0.04, ge=0.0)
     capex_per_kwh: float = Field(450.0, gt=0)
+    s_max_kva: float = 250.0
 
 
 class TariffConfig(BaseModel):
