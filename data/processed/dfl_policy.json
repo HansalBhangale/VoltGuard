@@ -1,0 +1,11 @@
+{
+  "policy": {
+    "s_dct_kva": 420.0,
+    "ell_scale": 0.98,
+    "energy_gain": 0.2,
+    "surge_gain_kwh": 15.0,
+    "w_res_per_kwh_h": 0.12
+  },
+  "sep_oct_val_bill_usd": 39993.87,
+  "sep_oct_val_peak_kva": 482.3
+}

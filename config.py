@@ -33,6 +33,14 @@ class TariffConfig(BaseModel):
             560, 550, 520, 480, 440, 405,  # 18:00 - 23:00 (evening peakers)
         ]
     )
+    # Inside BESSConfig:
+    s_max_kva: float = 250.0              # 4-quadrant inverter apparent power circle radius (kVA)
+    q_loss_cost_per_kvarh: float = 0.002  # Minor inverter switching loss regularization ($/kVArh)
+
+# Inside TariffConfig:
+    demand_charge_per_kva: float = 18.0   # Monthly apparent-power demand ratchet ($/kVA)
+    pf_threshold: float = 0.90            # Utility minimum Power Factor before penalty
+    pf_penalty_per_kvarh: float = 0.04    # Excess reactive energy surcharge above PF=0.90 ($/kVArh)
 
 
 class PlantSimulationConfig(BaseModel):
