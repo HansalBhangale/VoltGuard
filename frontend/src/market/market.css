@@ -1,0 +1,136 @@
+/* Scoped Pillar 4 styles (Solar PV + Volatile Spot + OpenADR Market Agent).
+   Inherits core tokens from .ems in dashboard.css; new-work easing curve. */
+
+.mkt-root {
+  --ease-mkt: cubic-bezier(0.23, 1, 0.32, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.mkt-filter-box {
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mkt-filter-box.is-clamped {
+  background: #fff1ea;
+  border-color: #f3bda3;
+}
+
+.mkt-filter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mkt-filter-box p {
+  max-width: 65ch;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.mkt-stack-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.mkt-stack-row {
+  display: grid;
+  grid-template-columns: 185px 1fr 84px;
+  align-items: center;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.mkt-stack-row > span {
+  color: var(--mute);
+}
+
+.mkt-stack-row > b {
+  text-align: right;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mkt-bar-track {
+  height: 18px;
+  background: var(--bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.mkt-bar-fill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.7s var(--ease-mkt);
+}
+
+.mkt-bar-fill.is-pv {
+  background: #c98a06;
+}
+
+.mkt-bar-fill.is-demand {
+  background: var(--peak);
+}
+
+.mkt-bar-fill.is-bess {
+  background: var(--charge);
+}
+
+.mkt-bar-fill.is-grid {
+  background: var(--grid);
+}
+
+.mkt-bar-fill.is-wear {
+  background: var(--ink);
+}
+
+.mkt-row-total {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-weight: 650;
+}
+
+.mkt-row-total > span {
+  color: var(--ink);
+}
+
+.mkt-sub-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 920px) {
+  .mkt-sub-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .mkt-stack-row {
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+  }
+  .mkt-bar-track {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mkt-bar-fill {
+    transition: none !important;
+  }
+}

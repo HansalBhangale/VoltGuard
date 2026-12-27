@@ -13,6 +13,7 @@ from optimizer.battery_env import BESSEnv, compute_4q_billing_kpis, get_tou_pric
 from optimizer.socp_solver import FourQuadrantSOCPSolver, four_quadrant_realtime_guard
 from diagnostics.pq_watchdog import WatchdogThresholds, evaluate_pq_watchdog
 from diagnostics.cold_start_tsfm import forecast_cold_start_pq
+from market.pv_spot_adr import simulate_pv_spot_adr_week
 
 PROCESSED_DIR = Path("data/processed")
 STEPS_PER_WEEK = 672
@@ -613,6 +614,56 @@ def forecast_cold_start_site(
         prefer_tsfm=prefer_tsfm,
     )
 
+def run_market_pv_adr_simulation(
+    week_index: int = 2,
+    pv_capacity_kw: float = 250.0,
+    capacity_kwh: float = 500.0,
+    s_max_kva: float = 250.0,
+    spot_volatility: float = 1.5,
+    export_feed_in_rate: float = 0.05,
+    adr_bid_kw: float = 150.0,
+    adr_payout_per_kwh: float = 0.85,
+    adr_start_hour: int = 17,
+    adr_end_hour: int = 20,
+    allow_grid_export: bool = True,
+    agent_mode: str = "safe_rl",
+) -> dict[str, Any]:
+    """Run a 1-week Solar PV + Volatile Spot + OpenADR simulation with Beta-PPO Safe-RL & CLARABEL shield."""
+    art = _load_artifacts()
+    fc = art["forecasts"]
+
+    n_total = len(fc["actual_p"])
+    wk = int(np.clip(week_index, 0, max(0, (n_total - 1) // STEPS_PER_WEEK)))
+    lo = wk * STEPS_PER_WEEK
+    hi = min(lo + STEPS_PER_WEEK, n_total)
+
+    cfg = PlantSimulationConfig()
+    s_kva = float(np.clip(s_max_kva, 50.0, 1000.0))
+    cfg.bess.capacity_kwh = float(np.clip(capacity_kwh, 100.0, 2500.0))
+    cfg.bess.max_power_kw = float(min(s_kva, cfg.bess.capacity_kwh))
+    _set_fields(cfg.bess, s_kva, "s_max_kva", "inverter_kva", "inverter_s_max_kva", "max_apparent_power_kva")
+
+    p50_key = "dfl_p50" if "dfl_p50" in fc else "xgb_p50"
+    q50_key = "dfl_q50" if "dfl_q50" in fc else "xgb_q50"
+
+    return simulate_pv_spot_adr_week(
+        timestamps=fc["timestamps"][lo:hi],
+        actual_p=fc["actual_p"][lo:hi].astype(np.float64),
+        actual_q=fc["actual_q"][lo:hi].astype(np.float64),
+        p50_mat=fc[p50_key][lo:hi].astype(np.float64),
+        q50_mat=fc[q50_key][lo:hi].astype(np.float64),
+        config=cfg,
+        week_index=wk,
+        pv_capacity_kw=float(np.clip(pv_capacity_kw, 0.0, 1500.0)),
+        spot_volatility=float(np.clip(spot_volatility, 1.0, 3.0)),
+        export_feed_in_rate=float(np.clip(export_feed_in_rate, 0.0, 0.30)),
+        adr_bid_kw=float(np.clip(adr_bid_kw, 0.0, 500.0)),
+        adr_payout_per_kwh=float(np.clip(adr_payout_per_kwh, 0.0, 5.0)),
+        adr_start_hour=int(np.clip(adr_start_hour, 0, 22)),
+        adr_end_hour=int(np.clip(adr_end_hour, 1, 24)),
+        allow_grid_export=bool(allow_grid_export),
+        agent_mode="manual" if agent_mode == "manual" else "safe_rl",
+    )
 # Tool registry & OpenAI/Ollama/Gemini-compatible JSON schemas for agents/copilot.py
 TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "compare_4q_controllers": compare_4q_controllers,
@@ -621,6 +672,7 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "audit_power_quality_anomalies": audit_power_quality_anomalies,
     "diagnose_pq_faults": diagnose_pq_faults,
     "recommend_bess_sizing": recommend_bess_sizing,
+    "run_market_pv_adr_simulation": run_market_pv_adr_simulation
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -743,4 +795,70 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_market_pv_adr_simulation",
+            "description": (
+                "Simulate behind-the-meter Solar PV, volatile wholesale spot pricing, and OpenADR "
+                "curtailment bidding with a trained Beta-PPO Safe-RL market agent shielded by "
+                "CLARABEL 4Q-SOCP, plus a 3-way benchmark against Static MPC and Unshielded RL."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "week_index": {
+                        "type": "integer",
+                        "description": "Holdout week 0-8 (default 2).",
+                    },
+                    "pv_capacity_kw": {
+                        "type": "number",
+                        "description": "Rooftop Solar PV nameplate in kW (default 250).",
+                    },
+                    "capacity_kwh": {
+                        "type": "number",
+                        "description": "BESS capacity in kWh (default 500).",
+                    },
+                    "s_max_kva": {
+                        "type": "number",
+                        "description": "Inverter rating in kVA (default 250).",
+                    },
+                    "spot_volatility": {
+                        "type": "number",
+                        "description": "Spot price volatility multiplier 1.0-3.0 (default 1.5).",
+                    },
+                    "export_feed_in_rate": {
+                        "type": "number",
+                        "description": "Surplus PV export feed-in rate in $/kWh (default 0.05).",
+                    },
+                    "adr_bid_kw": {
+                        "type": "number",
+                        "description": "Manual OpenADR curtailment bid in kW (used only when agent_mode='manual', default 150).",
+                    },
+                    "adr_payout_per_kwh": {
+                        "type": "number",
+                        "description": "ADR curtailment payout in $/kWh (default 0.85).",
+                    },
+                    "adr_start_hour": {
+                        "type": "integer",
+                        "description": "OpenADR event start hour 0-22 (default 17).",
+                    },
+                    "adr_end_hour": {
+                        "type": "integer",
+                        "description": "OpenADR event end hour 1-24 (default 20).",
+                    },
+                    "allow_grid_export": {
+                        "type": "boolean",
+                        "description": "Whether surplus PV can export to the grid (default true).",
+                    },
+                    "agent_mode": {
+                        "type": "string",
+                        "enum": ["safe_rl", "manual"],
+                        "description": "Use autonomous Beta-PPO Safe-RL agent (default) or manual adr_bid_kw override.",
+                    },
+                },
+            },
+        },
+    },
+    
 ]

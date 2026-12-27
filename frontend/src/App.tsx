@@ -16,6 +16,7 @@ import { CopilotDrawer } from "./fourq/CopilotDrawer";
 import { FourQuadrantView } from "./fourq/FourQuadrantView";
 import type { AppliedCounterfactual } from "./fourq/FourQuadrantView";
 import "./fourq/fourq.css";
+import { MarketView } from "./market/MarketView";
 
 const API_BASE = "http://localhost:8000";
 
@@ -29,9 +30,10 @@ const CONTROLLERS = [
 ];
 const nameOf = (id: string) => CONTROLLERS.find((c) => c.id === id)?.label ?? id;
 
-type Tab = "4q" | "monitor" | "benchmark" | "sandbox";
+type Tab = "4q" | "market" | "monitor" | "benchmark" | "sandbox";
 const TABS: { id: Tab; label: string }[] = [
   { id: "4q", label: "4-Quadrant" },
+  { id: "market", label: "Market & PV" },
   { id: "monitor", label: "Dispatch" },
   { id: "benchmark", label: "Benchmarks" },
   { id: "sandbox", label: "Sandbox" },
@@ -420,6 +422,7 @@ export default function App() {
             onApplyOverride={setApplied4Q}
           />
         )}
+        {tab === "market" && <MarketView apiBase={API_BASE} />}
 
         {tab === "monitor" && (
           <div className="ems-view">

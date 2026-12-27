@@ -94,6 +94,19 @@ class CopilotAskRequest(BaseModel):
     provider: Literal["auto", "ollama", "gemini"] = "auto"
     model: Optional[str] = None
 
+class MarketPVADRRequest(BaseModel):
+    week_index: int = Field(2, ge=0, le=8)
+    pv_capacity_kw: float = Field(250.0, ge=0.0, le=1500.0)
+    capacity_kwh: float = Field(500.0, ge=100.0, le=2500.0)
+    s_max_kva: float = Field(250.0, ge=50.0, le=1000.0)
+    spot_volatility: float = Field(1.5, ge=1.0, le=3.0)
+    export_feed_in_rate: float = Field(0.05, ge=0.0, le=0.30)
+    adr_bid_kw: float = Field(150.0, ge=0.0, le=500.0)
+    adr_payout_per_kwh: float = Field(0.85, ge=0.0, le=5.0)
+    adr_start_hour: int = Field(17, ge=0, le=22)
+    adr_end_hour: int = Field(20, ge=1, le=24)
+    allow_grid_export: bool = True
+    agent_mode: Literal["safe_rl", "manual"] = "safe_rl"
 
 # ==============================================================================
 # v1 ACTIVE-ONLY ENDPOINTS (Preserved for Backwards Compatibility)
@@ -326,6 +339,13 @@ def post_pq_counterfactual(req: Counterfactual4QRequest):
 def post_pq_sizing(req: Sizing4QRequest):
     """Run live 4-config 4Q-SOCP BESS sizing & CapEx payback sweep."""
     return ems_tools.recommend_bess_sizing(**req.model_dump())
+
+@app.post("/api/market/simulate")
+def post_market_simulate(req: MarketPVADRRequest):
+    """Run Pillar 4 Solar PV + Volatile Spot + OpenADR simulation with CLARABEL safety filter."""
+    if req.adr_end_hour <= req.adr_start_hour:
+        raise HTTPException(status_code=400, detail="adr_end_hour must be greater than adr_start_hour.")
+    return ems_tools.run_market_pv_adr_simulation(**req.model_dump())
 
 
 @app.get("/api/copilot/status")

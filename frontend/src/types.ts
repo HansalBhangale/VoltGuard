@@ -382,3 +382,127 @@ export interface ColdStartForecastResponse {
     q90: number[];
   };
 }
+
+// ==============================================================================
+// PILLAR 4: SOLAR PV + SPOT + OPENADR SAFE-RL MARKET AGENT TYPES
+// ==============================================================================
+
+export interface MarketPVADRRequest {
+  week_index: number;
+  pv_capacity_kw: number;
+  capacity_kwh: number;
+  s_max_kva: number;
+  spot_volatility: number;
+  export_feed_in_rate: number;
+  adr_bid_kw: number;
+  adr_payout_per_kwh: number;
+  adr_start_hour: number;
+  adr_end_hour: number;
+  allow_grid_export: boolean;
+  agent_mode: "safe_rl" | "manual";
+}
+
+export interface MarketAIBenchmarkRow {
+  strategy: string;
+  weekly_value_usd: number;
+  peak_kva: number;
+  pf_violation_pct: number;
+  adr_compliance_pct: number;
+  adr_net_revenue_usd: number;
+  circle_compliant: boolean;
+}
+
+export interface MarketPVADRResponse {
+  week_index: number;
+  agent_mode: "safe_rl" | "manual";
+  window_start: string;
+  window_end: string;
+  solve_time_ms: number;
+  agent_decision: {
+    proposed_adr_bid_kw: number;
+    pre_charge_soc_target: number;
+    peak_cap_mult: number;
+    confidence_pct: number;
+    critic_expected_gain_score: number;
+    algorithm: string;
+    episodes_trained: number;
+    training_daily_gain_vs_static_usd: number;
+    active_in_dispatch: boolean;
+    profit_lift_vs_static_mpc_usd: number;
+    profit_lift_vs_unshielded_rl_usd: number;
+  };
+  forecast_accuracy: {
+    raw_pv_wmape_pct: number;
+    corrected_pv_wmape_pct: number;
+    raw_spot_wmape_pct: number;
+    corrected_spot_wmape_pct: number;
+    spot_error_reduction_pct: number;
+  };
+  ai_benchmark: MarketAIBenchmarkRow[];
+  parameters: {
+    pv_capacity_kw: number;
+    spot_volatility: number;
+    export_feed_in_rate: number;
+    adr_payout_per_kwh: number;
+    adr_event_window: string;
+    adr_event_day_index: number;
+    s_max_kva: number;
+    capacity_kwh: number;
+  };
+  safety_filter: {
+    status: "APPROVED_FULL_BID" | "CLAMPED_FOR_PQ_CAPABILITY" | "CLAMPED_FOR_SOC_DURATION";
+    proposed_bid_kw: number;
+    approved_bid_kw: number;
+    clamped_kw: number;
+    pq_headroom_kw: number;
+    soc_duration_limit_kw: number;
+    worst_event_q_req_kvar: number;
+    event_duration_hours: number;
+    reason: string;
+  };
+  physics_verification: {
+    max_inverter_s_kva: number;
+    s_max_kva: number;
+    circle_compliant: boolean;
+    baseline_pf_violation_pct: number;
+    optimized_pf_violation_pct: number;
+    pv_generation_kwh: number;
+    grid_export_kwh: number;
+  };
+  adr_performance: {
+    committed_kwh: number;
+    delivered_kwh: number;
+    shortfall_kwh: number;
+    compliance_pct: number;
+    gross_revenue_usd: number;
+    clawback_usd: number;
+    net_revenue_usd: number;
+  };
+  revenue_stack_usd: {
+    pv_self_consumption_usd: number;
+    bess_spot_arbitrage_usd: number;
+    kva_demand_shaving_usd: number;
+    pf_penalty_avoided_usd: number;
+    adr_net_revenue_usd: number;
+    battery_wear_cost_usd: number;
+    total_week_value_usd: number;
+    annualized_value_usd: number;
+  };
+  bills: {
+    baseline_no_pv_no_bess_usd: number;
+    optimized_net_bill_usd: number;
+    baseline_peak_kva: number;
+    optimized_peak_kva: number;
+    savings_pct: number;
+  };
+  chart_payload: {
+    timestamps: string[];
+    baseline_s_kva: number[];
+    optimized_s_kva: number[];
+    pv_kw: number[];
+    spot_price: number[];
+    soc_pct: number[];
+    adr_active: boolean[];
+    pq_circle_points: [number, number][];
+  };
+}

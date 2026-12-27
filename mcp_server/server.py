@@ -86,6 +86,33 @@ def recommend_bess_sizing(
     )
 
 
+
+@mcp.tool()
+def run_market_pv_adr_simulation(
+    week_index: int = 2,
+    pv_capacity_kw: float = 250.0,
+    capacity_kwh: float = 500.0,
+    s_max_kva: float = 250.0,
+    spot_volatility: float = 1.5,
+    adr_bid_kw: float = 150.0,
+    adr_payout_per_kwh: float = 0.85,
+    agent_mode: str = "safe_rl",
+) -> dict:
+    """Simulate Solar PV, volatile spot pricing, and OpenADR bidding via Beta-PPO Safe-RL and CLARABEL shield."""
+    res = ems_tools.run_market_pv_adr_simulation(
+        week_index=week_index,
+        pv_capacity_kw=pv_capacity_kw,
+        capacity_kwh=capacity_kwh,
+        s_max_kva=s_max_kva,
+        spot_volatility=spot_volatility,
+        adr_bid_kw=adr_bid_kw,
+        adr_payout_per_kwh=adr_payout_per_kwh,
+        agent_mode=agent_mode,
+    )
+    res.pop("chart_payload", None)
+    return res
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="voltguard 4Q-EMS MCP Server")
     parser.add_argument("--http", action="store_true", help="Serve via streamable-http instead of stdio")
