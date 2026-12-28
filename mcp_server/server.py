@@ -118,3 +118,56 @@ if __name__ == "__main__":
     parser.add_argument("--http", action="store_true", help="Serve via streamable-http instead of stdio")
     args = parser.parse_args()
     mcp.run(transport="streamable-http" if args.http else "stdio")
+
+
+
+@mcp.tool()
+def run_cold_start_forecast(
+    history_days: int = 7,
+    horizon_steps: int = 48,
+    prefer_tsfm: bool = True,
+) -> dict:
+    """Run Day-1 zero-shot Chronos-2 cold-start forecasting and check 30-day XGBoost promotion readiness."""
+    return ems_tools.run_cold_start_forecast(
+        history_days=history_days,
+        horizon_steps=horizon_steps,
+        prefer_tsfm=prefer_tsfm,
+    )
+
+
+@mcp.tool()
+def compile_utility_tariff_from_text(
+    bill_text: str,
+    shift_notes: str = "",
+    plant_name: str = "Industrial Plant",
+) -> dict:
+    """Compile industrial utility bill clauses and operator shift notes into a validated tariff config."""
+    return ems_tools.compile_utility_tariff_from_text(
+        bill_text=bill_text,
+        shift_notes=shift_notes,
+        plant_name=plant_name,
+    )
+
+
+@mcp.tool()
+def run_byod_feasibility_and_report(
+    bill_text: str = "",
+    shift_notes: str = "",
+    plant_name: str = "Industrial Plant",
+    csv_text: str = "",
+    sample_days: int = 14,
+    capex_per_kwh: float = 320.0,
+    max_payback_years: float = 4.0,
+) -> dict:
+    """Run BYOD 4-size CLARABEL 4Q-SOCP sizing sweep and generate a downloadable CFO feasibility PDF report."""
+    res = ems_tools.run_byod_feasibility_and_report(
+        bill_text=bill_text,
+        shift_notes=shift_notes,
+        plant_name=plant_name,
+        csv_text=csv_text,
+        sample_days=sample_days,
+        capex_per_kwh=capex_per_kwh,
+        max_payback_years=max_payback_years,
+    )
+    res.pop("chart_payload", None)
+    return res

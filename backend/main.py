@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any, Literal, Optional
+from unittest import result
 
 import httpx
 import numpy as np
@@ -24,7 +25,15 @@ from onboarding.bill_compiler import (
     compile_utility_bill,
 )
 from onboarding.byod_pipeline import generate_sample_factory_csv, run_byod_plant_analysis
-from onboarding.cfo_report import build_cfo_pdf_report
+from onboarding.cfo_report import (
+    build_cfo_pdf_report,
+    get_stored_cfo_report,
+    store_cfo_report,
+)
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
 PROCESSED_DIR = Path("data/processed")
 
@@ -420,7 +429,7 @@ def post_copilot_ask(req: CopilotAskRequest):
 # PILLAR 1: BYOD CSV + UTILITY BILL COMPILER & CFO PDF REPORT ENDPOINTS
 # ==============================================================================
 
-_CFO_REPORT_CACHE: dict[str, tuple[str, bytes]] = {}
+
 
 
 @app.get("/api/onboarding/sample")
@@ -501,19 +510,13 @@ async def post_analyze_plant(
 
     pdf_bytes = build_cfo_pdf_report(result)
     report_id = uuid.uuid4().hex[:12]
-    safe_name = "".join(c if c.isalnum() else "_" for c in spec.plant_name).strip("_") or "plant"
-    _CFO_REPORT_CACHE[report_id] = (f"VoltGuard_CFO_Report_{safe_name}.pdf", pdf_bytes)
-    if len(_CFO_REPORT_CACHE) > 25:
-        _CFO_REPORT_CACHE.pop(next(iter(_CFO_REPORT_CACHE)))
-
-    result["report_id"] = report_id
+    result["report_id"] = store_cfo_report(spec.plant_name, pdf_bytes)
     return result
-
 
 @app.get("/api/onboarding/report/{report_id}")
 def get_cfo_report(report_id: str):
     """Download the generated CFO Feasibility PDF report."""
-    item = _CFO_REPORT_CACHE.get(report_id)
+    item = get_stored_cfo_report(report_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Report not found or expired. Re-run plant analysis.")
     filename, pdf_bytes = item

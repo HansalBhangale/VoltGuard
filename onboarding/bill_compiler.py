@@ -5,7 +5,10 @@ from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
+from pathlib import Path
+from dotenv import load_dotenv
 
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
 class CompiledTariffSpec(BaseModel):
     utility_name: str = Field("Industrial Utility", max_length=120)

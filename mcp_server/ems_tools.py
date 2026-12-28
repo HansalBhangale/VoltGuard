@@ -14,7 +14,9 @@ from optimizer.socp_solver import FourQuadrantSOCPSolver, four_quadrant_realtime
 from diagnostics.pq_watchdog import WatchdogThresholds, evaluate_pq_watchdog
 from diagnostics.cold_start_tsfm import forecast_cold_start_pq
 from market.pv_spot_adr import simulate_pv_spot_adr_week
-
+from onboarding.bill_compiler import compile_utility_bill
+from onboarding.byod_pipeline import generate_sample_factory_csv, run_byod_plant_analysis
+from onboarding.cfo_report import build_cfo_pdf_report, store_cfo_report
 PROCESSED_DIR = Path("data/processed")
 STEPS_PER_WEEK = 672
 
@@ -664,6 +666,76 @@ def run_market_pv_adr_simulation(
         allow_grid_export=bool(allow_grid_export),
         agent_mode="manual" if agent_mode == "manual" else "safe_rl",
     )
+
+def run_cold_start_forecast(
+    history_days: int = 7,
+    horizon_steps: int = 48,
+    prefer_tsfm: bool = True,
+) -> dict[str, Any]:
+    """Run Day-1 zero-shot Chronos-2 cold-start forecast and 30-day XGBoost promotion check (compact for Copilot)."""
+    res = forecast_cold_start_site(
+        history_days=history_days,
+        horizon_steps=horizon_steps,
+        prefer_tsfm=prefer_tsfm,
+    )
+    # Strip raw per-interval forecast arrays so LLM context stays concise
+    res.pop("forecast", None)
+    return res
+
+
+def compile_utility_tariff_from_text(
+    bill_text: str,
+    shift_notes: str = "",
+    plant_name: str = "Industrial Plant",
+) -> dict[str, Any]:
+    """Compile pasted utility tariff clauses and operator shift notes into a validated CompiledPlantSpec."""
+    # Uses deterministic regex compiler inside Copilot to avoid nested LLM recursion/timeouts
+    spec = compile_utility_bill(
+        bill_text=bill_text,
+        shift_notes=shift_notes,
+        plant_name=plant_name,
+        provider="regex",
+    )
+    return spec.model_dump()
+
+
+def run_byod_feasibility_and_report(
+    bill_text: str = "",
+    shift_notes: str = "",
+    plant_name: str = "Industrial Plant",
+    csv_text: str = "",
+    sample_days: int = 14,
+    capex_per_kwh: float = 320.0,
+    max_payback_years: float = 4.0,
+) -> dict[str, Any]:
+    """
+    End-to-end Pillar 1 Copilot tool: compile utility tariff + shift notes, ingest pasted or sample
+    15-min factory CSV, run SCADA Watchdog + 4-size CLARABEL 4Q-SOCP sweep, generate downloadable
+    CFO PDF report, and return chart_payload for 1-click dashboard syncing.
+    """
+    spec = compile_utility_bill(
+        bill_text=bill_text,
+        shift_notes=shift_notes,
+        plant_name=plant_name,
+        provider="regex",
+    )
+    if csv_text.strip():
+        csv_bytes = csv_text.encode("utf-8")
+    else:
+        csv_bytes = generate_sample_factory_csv(days=int(np.clip(sample_days, 3, 45))).encode("utf-8")
+
+    result = run_byod_plant_analysis(
+        csv_bytes=csv_bytes,
+        spec=spec,
+        capex_per_kwh=float(np.clip(capex_per_kwh, 150.0, 900.0)),
+        max_payback_years=float(np.clip(max_payback_years, 1.0, 15.0)),
+    )
+    pdf_bytes = build_cfo_pdf_report(result)
+    report_id = store_cfo_report(spec.plant_name, pdf_bytes)
+    result["report_id"] = report_id
+    result["report_download_url"] = f"/api/onboarding/report/{report_id}"
+    return result
+
 # Tool registry & OpenAI/Ollama/Gemini-compatible JSON schemas for agents/copilot.py
 TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "compare_4q_controllers": compare_4q_controllers,
@@ -672,7 +744,10 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "audit_power_quality_anomalies": audit_power_quality_anomalies,
     "diagnose_pq_faults": diagnose_pq_faults,
     "recommend_bess_sizing": recommend_bess_sizing,
-    "run_market_pv_adr_simulation": run_market_pv_adr_simulation
+    "run_market_pv_adr_simulation": run_market_pv_adr_simulation,
+    "run_cold_start_forecast": run_cold_start_forecast,
+    "compile_utility_tariff_from_text": compile_utility_tariff_from_text,
+    "run_byod_feasibility_and_report": run_byod_feasibility_and_report,
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -855,6 +930,106 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "type": "string",
                         "enum": ["safe_rl", "manual"],
                         "description": "Use autonomous Beta-PPO Safe-RL agent (default) or manual adr_bid_kw override.",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_cold_start_forecast",
+            "description": (
+                "Simulate Day-1 plant onboarding with limited meter history using zero-shot Chronos-2 "
+                "multivariate (P, Q) forecasting and check whether the site meets the 30-day promotion "
+                "gate for site-tuned two-regime XGBoost."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "history_days": {
+                        "type": "integer",
+                        "description": "Days of available 15-min meter history (1-60, default 7; >=30 triggers XGBoost promotion).",
+                    },
+                    "horizon_steps": {
+                        "type": "integer",
+                        "description": "15-minute forecast steps ahead (4-192, default 48 = 12 hours).",
+                    },
+                    "prefer_tsfm": {
+                        "type": "boolean",
+                        "description": "Use zero-shot Chronos-2 when true (default true), or fast seasonal fallback when false.",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "compile_utility_tariff_from_text",
+            "description": (
+                "Parse unstructured utility bill text (kVA/kW demand charges, ToU rates, PF penalty clauses) "
+                "and operator furnace shift notes into a validated industrial tariff specification."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "bill_text": {
+                        "type": "string",
+                        "description": "Pasted utility tariff schedule or bill clauses.",
+                    },
+                    "shift_notes": {
+                        "type": "string",
+                        "description": "Optional operator shift rules (protected melt windows, shiftable loads).",
+                    },
+                    "plant_name": {
+                        "type": "string",
+                        "description": "Facility name (default 'Industrial Plant').",
+                    },
+                },
+                "required": ["bill_text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_byod_feasibility_and_report",
+            "description": (
+                "Run full BYOD plant onboarding from utility tariff text, shift notes, and optional CSV meter data "
+                "(or a realistic sample factory CSV): executes SCADA Watchdog, a 4-size CLARABEL 4Q-SOCP sizing sweep, "
+                "returns a downloadable CFO PDF report URL, and produces a chart_payload for the dashboard."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "bill_text": {
+                        "type": "string",
+                        "description": "Utility tariff text (defaults to sample HT-I industrial tariff if omitted).",
+                    },
+                    "shift_notes": {
+                        "type": "string",
+                        "description": "Optional furnace or shift constraints.",
+                    },
+                    "plant_name": {
+                        "type": "string",
+                        "description": "Facility name.",
+                    },
+                    "csv_text": {
+                        "type": "string",
+                        "description": "Optional raw 15-min CSV content; leave empty to use realistic sample factory telemetry.",
+                    },
+                    "sample_days": {
+                        "type": "integer",
+                        "description": "Days of sample factory telemetry if csv_text is omitted (3-45, default 14).",
+                    },
+                    "capex_per_kwh": {
+                        "type": "number",
+                        "description": "Installed BESS CapEx per kWh (default 320).",
+                    },
+                    "max_payback_years": {
+                        "type": "number",
+                        "description": "Target simple payback ceiling in years (default 4.0).",
                     },
                 },
             },

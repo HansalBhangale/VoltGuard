@@ -1,6 +1,13 @@
+from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
+
 import argparse
 import json
 import os
+import random
+import time
 from typing import Any, Literal, Optional
 import httpx
 
@@ -14,6 +21,8 @@ Operating Rules:
 3. Lead with the executive decision and exact dollar/kVA impact, then provide concise supporting engineering reasoning (SoC starvation, capability circle P^2 + Q^2 <= S_max^2, PF >= 0.90 recovery).
 4. Keep responses concrete, crisp, and ready for a plant manager or CFO.
 """
+
+TRANSIENT_GEMINI_STATUS = {429, 503, 504}
 
 
 def _execute_tool(name: str, args: dict[str, Any]) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
@@ -40,9 +49,57 @@ def _gemini_tool_declarations() -> list[dict[str, Any]]:
         decls.append({
             "name": fn["name"],
             "description": fn["description"],
-            "parameters": fn["parameters"],
+            "parametersJsonSchema": fn["parameters"],
         })
     return [{"functionDeclarations": decls}]
+
+
+def _post_gemini_with_retry(
+    payload: dict[str, Any],
+    api_key: str,
+    primary_model: str,
+    fallback_models: tuple[str, ...] = ("gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash"),
+    retries_per_model: int = 2,
+    timeout_s: float = 25.0,
+) -> tuple[dict[str, Any], str]:
+    """POST to Gemini REST API with exponential backoff and model failover on 429/503/504/timeouts."""
+    candidates: list[str] = [primary_model]
+    for m in fallback_models:
+        if m and m != primary_model and m not in candidates:
+            candidates.append(m)
+
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": api_key,
+    }
+    last_error = "Gemini request failed"
+
+    with httpx.Client(timeout=timeout_s) as client:
+        for model in candidates:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            for attempt in range(retries_per_model):
+                try:
+                    resp = client.post(url, headers=headers, json=payload)
+                except (httpx.TimeoutException, httpx.RequestError) as exc:
+                    last_error = f"{model} network/timeout error ({type(exc).__name__}): {exc}"
+                    if attempt < retries_per_model - 1:
+                        time.sleep(1.0 * (2**attempt) + random.uniform(0.0, 0.4))
+                        continue
+                    break
+
+                if resp.status_code == 200:
+                    return resp.json(), model
+
+                if resp.status_code in TRANSIENT_GEMINI_STATUS:
+                    last_error = f"LLM provider error ({resp.status_code}) on {model}: {resp.text[:300]}"
+                    if attempt < retries_per_model - 1:
+                        time.sleep(1.0 * (2**attempt) + random.uniform(0.0, 0.4))
+                        continue
+                    break
+
+                raise RuntimeError(f"LLM provider error ({resp.status_code}): {resp.text[:500]}")
+
+    raise RuntimeError(last_error)
 
 
 class VoltGuardCopilot:
@@ -57,7 +114,7 @@ class VoltGuardCopilot:
     ):
         self.ollama_url = ollama_url.rstrip("/")
         self.max_steps = max_steps
-        self.gemini_api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        self.gemini_api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
 
         if provider == "auto":
             self.provider = "gemini" if self.gemini_api_key else "ollama"
@@ -67,9 +124,9 @@ class VoltGuardCopilot:
         if model:
             self.model = model
         elif self.provider == "gemini":
-            self.model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+            self.model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
         else:
-            self.model = os.getenv("OLLAMA_MODEL", "qwen3.5:9b")
+            self.model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b").strip()
 
     def ask(
         self,
@@ -99,7 +156,8 @@ class VoltGuardCopilot:
                         "messages": messages,
                         "tools": TOOL_SCHEMAS,
                         "stream": False,
-                        "options": {"temperature": 0.1},
+                        "think": False,
+                        "options": {"temperature": 0.0, "num_ctx": 8192},
                     },
                 )
                 resp.raise_for_status()
@@ -145,55 +203,66 @@ class VoltGuardCopilot:
             contents.append({"role": role, "parts": [{"text": turn["content"]}]})
         contents.append({"role": "user", "parts": [{"text": question}]})
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         tool_traces: list[dict[str, Any]] = []
         latest_chart: Optional[dict[str, Any]] = None
+        active_model = self.model
+        tools = _gemini_tool_declarations()
 
-        with httpx.Client(timeout=120.0) as client:
-            for _ in range(self.max_steps):
-                resp = client.post(
-                    url,
-                    params={"key": self.gemini_api_key},
-                    json={
-                        "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-                        "contents": contents,
-                        "tools": _gemini_tool_declarations(),
-                        "generationConfig": {"temperature": 0.1},
-                    },
-                )
-                resp.raise_for_status()
-                cand = resp.json()["candidates"][0]["content"]
-                contents.append(cand)
+        for _ in range(self.max_steps):
+            payload = {
+                "systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+                "contents": contents,
+                "tools": tools,
+                "generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}},
+            }
+            data, active_model = _post_gemini_with_retry(
+                payload=payload,
+                api_key=self.gemini_api_key,
+                primary_model=self.model,
+            )
 
-                parts = cand.get("parts", [])
-                fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
-                if not fn_calls:
-                    text = "\n".join(p.get("text", "") for p in parts if "text" in p).strip()
-                    return {
-                        "answer": text,
-                        "provider": "gemini",
-                        "model": self.model,
-                        "tool_traces": tool_traces,
-                        "chart_payload": latest_chart,
-                    }
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise RuntimeError(f"Gemini ({active_model}) returned no candidates: {json.dumps(data)[:300]}")
 
-                fn_responses = []
-                for fc in fn_calls:
-                    name = fc["name"]
-                    args = fc.get("args") or {}
-                    result, chart = _execute_tool(name, args)
-                    if chart is not None:
-                        latest_chart = chart
-                    tool_traces.append({"tool": name, "args": args, "result": result})
-                    fn_responses.append({
-                        "functionResponse": {"name": name, "response": {"result": result}}
-                    })
-                contents.append({"role": "user", "parts": fn_responses})
+            cand = candidates[0].get("content") or {"role": "model", "parts": []}
+            cand.setdefault("role", "model")
+            contents.append(cand)
+
+            parts = cand.get("parts", [])
+            fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+            if not fn_calls:
+                text = "\n".join(
+                    p.get("text", "") for p in parts if "text" in p and not p.get("thought")
+                ).strip()
+                return {
+                    "answer": text,
+                    "provider": "gemini",
+                    "model": active_model,
+                    "tool_traces": tool_traces,
+                    "chart_payload": latest_chart,
+                }
+
+            fn_responses = []
+            for fc in fn_calls:
+                name = fc["name"]
+                args = fc.get("args") or {}
+                result, chart = _execute_tool(name, args)
+                if chart is not None:
+                    latest_chart = chart
+                tool_traces.append({"tool": name, "args": args, "result": result})
+
+                fr_body: dict[str, Any] = {"name": name, "response": {"result": result}}
+                if "id" in fc:
+                    fr_body["id"] = fc["id"]
+                fn_responses.append({"functionResponse": fr_body})
+
+            contents.append({"role": "user", "parts": fn_responses})
 
         return {
             "answer": "Reached maximum tool-calling steps. Review tool_traces for exact solver outputs.",
             "provider": "gemini",
-            "model": self.model,
+            "model": active_model,
             "tool_traces": tool_traces,
             "chart_payload": latest_chart,
         }

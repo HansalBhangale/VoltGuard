@@ -1,0 +1,210 @@
+[
+  {
+    "id": "compare_4q",
+    "passed": true,
+    "elapsed_s": 11.84,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "compare_4q_controllers"
+    ],
+    "matched_anchors": [
+      "1,431",
+      "10,809",
+      "10,828",
+      "10,927",
+      "100"
+    ],
+    "issues": [],
+    "answer_preview": "Here is the complete comparative performance breakdown for all seven 4-quadrant controllers across the November\u2013December holdout period (5,856 intervals, 500 kWh / 250 kVA BESS):  "
+  },
+  {
+    "id": "peak_autopsy",
+    "passed": true,
+    "elapsed_s": 7.9,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "diagnose_peak_ratchet",
+      "compare_4q_controllers"
+    ],
+    "matched_anchors": [
+      "10",
+      "10.0",
+      "216.7",
+      "39.6",
+      "451"
+    ],
+    "issues": [],
+    "answer_preview": "### Executive Summary  On the **xgb_indep_socp** controller during November, the plant experienced a severe peak ratchet miss compared to the 4Q Oracle.   * **Root Cause:** **SoC S"
+  },
+  {
+    "id": "pq_anomalies",
+    "passed": true,
+    "elapsed_s": 12.5,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "audit_power_quality_anomalies"
+    ],
+    "matched_anchors": [
+      "2.5",
+      "29",
+      "292",
+      "292.5",
+      "30"
+    ],
+    "issues": [],
+    "answer_preview": "### Power Quality & Conformal Anomaly Audit (Holdout Week 2)  * **Worst Active Power Factor:** `0.234` (Severe inductive drift / reactive surge) * **Peak Lagging Reactive Power ($Q"
+  },
+  {
+    "id": "counterfactual_4q",
+    "passed": true,
+    "elapsed_s": 19.48,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "run_4q_counterfactual"
+    ],
+    "matched_anchors": [
+      "10",
+      "111",
+      "111.1",
+      "112.7",
+      "16.6"
+    ],
+    "issues": [],
+    "answer_preview": "### Executive Decision & Counterfactual Results  With a **25% hike in on-peak ToU tariffs** (`tariff_peak_mult=1.25`) and the afternoon electric-arc furnace shift window moved by *"
+  },
+  {
+    "id": "bess_sizing",
+    "passed": true,
+    "elapsed_s": 16.83,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "recommend_bess_sizing"
+    ],
+    "matched_anchors": [
+      "1,000",
+      "1000",
+      "160,000",
+      "160000",
+      "2.2"
+    ],
+    "issues": [],
+    "answer_preview": "### Executive Recommendation: 250 kWh / 200 kVA BESS  Under the strict **3.5-year simple payback ceiling** at an installed CapEx of **$320/kWh**, the optimal 4-Quadrant BESS config"
+  },
+  {
+    "id": "scada_watchdog",
+    "passed": true,
+    "elapsed_s": 4.58,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "diagnose_pq_faults"
+    ],
+    "matched_anchors": [
+      "3.1",
+      "97",
+      "NORMAL_4Q_SOCP"
+    ],
+    "issues": [],
+    "answer_preview": "**SCADA Watchdog Audit (Week 2):**  * **Dispatch Safety Mode:** `NORMAL_4Q_SOCP` (Telemetry integrity verified; all anomalies match normal arc-furnace variability). * **Capacitor B"
+  },
+  {
+    "id": "market_pv_adr",
+    "passed": true,
+    "elapsed_s": 6.31,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "run_market_pv_adr_simulation"
+    ],
+    "matched_anchors": [
+      "1.8",
+      "10",
+      "100",
+      "100.0",
+      "103.9"
+    ],
+    "issues": [],
+    "answer_preview": "### Executive Decision & Pillar 4 Simulation Results  For **Week 2** (with 250 kW Solar PV, 1.8x spot volatility, and $0.90/kWh OpenADR payout), the autonomous **Beta-PPO Safe-RL a"
+  },
+  {
+    "id": "cold_start",
+    "passed": true,
+    "elapsed_s": 12.76,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "run_cold_start_forecast"
+    ],
+    "matched_anchors": [
+      "282.9",
+      "30",
+      "380.9",
+      "48",
+      "COLD_START_ZERO_SHOT"
+    ],
+    "issues": [],
+    "answer_preview": "**Lifecycle Stage:** `COLD_START_ZERO_SHOT` (using Amazon Chronos-2 zero-shot multivariate forecasting on CPU; 23 days remaining until the 30-day promotion gate for site-tuned two-"
+  },
+  {
+    "id": "compile_tariff",
+    "passed": true,
+    "elapsed_s": 4.35,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "compile_utility_tariff_from_text"
+    ],
+    "matched_anchors": [
+      "15",
+      "16",
+      "17",
+      "21.5",
+      "96"
+    ],
+    "issues": [],
+    "answer_preview": "### Tariff & Shift Specification Compiled (UCI #851 Steel Plant)  The deterministic compiler  successfully parsed the utility bill text and operator shift notes into a validated in"
+  },
+  {
+    "id": "byod_report",
+    "passed": true,
+    "elapsed_s": 10.54,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "run_byod_feasibility_and_report"
+    ],
+    "matched_anchors": [
+      "1,200",
+      "1.9",
+      "10",
+      "108,132",
+      "108132"
+    ],
+    "issues": [],
+    "answer_preview": "### Executive Onboarding & BESS Recommendation: **Eval Test Foundry**  The 14-day plant telemetry and utility tariff have been successfully ingested and audited via CLARABEL 4-Quad"
+  },
+  {
+    "id": "multiturn_context",
+    "passed": true,
+    "elapsed_s": 12.2,
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "tools_called": [
+      "diagnose_peak_ratchet"
+    ],
+    "matched_anchors": [
+      "10",
+      "10.0",
+      "216.7",
+      "38",
+      "38.4"
+    ],
+    "issues": [],
+    "answer_preview": "### November Peak Ratchet Autopsy (`dfl_conformal_socp`)  * **Peak Timestamp:** November 16, 20:15 * **Controller Peak:** 536.9 kVA (Grid Apparent Power: 489.7 kVA) * **Oracle Peak"
+  }
+]

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { RotateCw, Send, X } from "lucide-react";
+import { Download, RotateCw, Send, X } from "lucide-react";
 import type {
   CopilotAskResponse,
   CopilotStatusResponse,
@@ -22,7 +22,8 @@ interface ChatEntry {
 const STARTER_PROMPTS = [
   "Why did our November kVA peak miss the Oracle on xgb_indep_socp, and how do we fix it?",
   "What happens to our Week 2 bill and payback if on-peak tariffs jump 25% while we move the 14:00-18:00 furnace shift overnight by 8 hours?",
-  "Recommend the best BESS size under a 3.5-year payback at $320 per kWh.",
+  "Run a Day-1 cold-start forecast assuming this plant only has 7 days of meter history.",
+  "Onboard a new foundry with $22/kVA demand charge, $0.30/kWh on-peak (17:00-21:00), and $0.05/kVArh PF penalty below 0.90 — recommend the best BESS size under 3.5-year payback and generate the CFO report.",
 ];
 
 interface CopilotDrawerProps {
@@ -177,7 +178,7 @@ export function CopilotDrawer({
         <div className="fq-drawer-body" aria-live="polite">
           {messages.length === 0 && (
             <div className="fq-prompts">
-              <p className="ems-note">Try a plant stress test or peak diagnosis:</p>
+              <p className="ems-note">Try a plant stress test, cold-start forecast, or BYOD onboarding:</p>
               {STARTER_PROMPTS.map((prompt) => (
                 <button
                   key={prompt}
@@ -192,48 +193,66 @@ export function CopilotDrawer({
             </div>
           )}
 
-          {messages.map((msg) => (
-            <div key={msg.id} className={`fq-msg ${msg.role === "user" ? "is-user" : "is-assistant"}`}>
-              <FormattedReply text={msg.content} />
+          {messages.map((msg) => {
+            const reportUrl = findReportUrl(msg.toolTraces);
+            return (
+              <div
+                key={msg.id}
+                className={`fq-msg ${msg.role === "user" ? "is-user" : "is-assistant"}`}
+              >
+                <FormattedReply text={msg.content} />
 
-              {msg.toolTraces && msg.toolTraces.length > 0 && (
-                <details className="fq-trace">
-                  <summary>
-                    Verified solver calls ({msg.toolTraces.length}):{" "}
-                    {msg.toolTraces.map((t) => t.tool).join(", ")}
-                  </summary>
-                  <div className="fq-trace-list">
-                    {msg.toolTraces.map((trace, idx) => (
-                      <div key={`${trace.tool}-${idx}`} className="fq-trace-item">
-                        <strong>{trace.tool}</strong>
-                        <pre>{JSON.stringify(trace.args, null, 2)}</pre>
-                      </div>
-                    ))}
+                {msg.toolTraces && msg.toolTraces.length > 0 && (
+                  <details className="fq-trace">
+                    <summary>
+                      Verified solver calls ({msg.toolTraces.length}):{" "}
+                      {msg.toolTraces.map((t) => t.tool).join(", ")}
+                    </summary>
+                    <div className="fq-trace-list">
+                      {msg.toolTraces.map((trace, idx) => (
+                        <div key={`${trace.tool}-${idx}`} className="fq-trace-item">
+                          <strong>{trace.tool}</strong>
+                          <pre>{JSON.stringify(trace.args, null, 2)}</pre>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+
+                {msg.role === "assistant" && (
+                  <div className="fq-msg-meta">
+                    <span>
+                      {msg.provider} · {msg.model}
+                    </span>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {reportUrl && (
+                        <a
+                          className="ems-btn"
+                          href={`${apiBase}${reportUrl}`}
+                          download
+                          style={{ textDecoration: "none" }}
+                        >
+                          <Download size={13} /> Download CFO PDF
+                        </a>
+                      )}
+                      {msg.chartPayload && (
+                        <button
+                          type="button"
+                          className="ems-btn"
+                          onClick={() => {
+                            onApplyChartPayload("Copilot counterfactual", msg.chartPayload!);
+                            onClose();
+                          }}
+                        >
+                          Apply to charts
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </details>
-              )}
-
-              {msg.role === "assistant" && (
-                <div className="fq-msg-meta">
-                  <span>
-                    {msg.provider} · {msg.model}
-                  </span>
-                  {msg.chartPayload && (
-                    <button
-                      type="button"
-                      className="ems-btn"
-                      onClick={() => {
-                        onApplyChartPayload("Copilot counterfactual", msg.chartPayload!);
-                        onClose();
-                      }}
-                    >
-                      Apply to charts
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
+                )}
+              </div>
+            );
+          })}
 
           {loading && (
             <div className="fq-msg is-assistant">
@@ -267,7 +286,7 @@ export function CopilotDrawer({
             ref={inputRef}
             rows={2}
             value={input}
-            placeholder="Ask about peak ratchets, tariff hikes, BESS sizing or shift moves..."
+            placeholder="Ask about peak ratchets, tariff hikes, BESS sizing, cold-start, or BYOD onboarding..."
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={loading}
@@ -279,6 +298,17 @@ export function CopilotDrawer({
       </aside>
     </>
   );
+}
+
+function findReportUrl(traces?: CopilotToolTrace[]): string | null {
+  if (!traces) return null;
+  for (let i = traces.length - 1; i >= 0; i--) {
+    const url = traces[i].result?.report_download_url;
+    if (typeof url === "string" && url.startsWith("/api/onboarding/report/")) {
+      return url;
+    }
+  }
+  return null;
 }
 
 /** Lightweight plain renderer for headings, bullets, and bold spans (no extra dependencies). */

@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Any
+import uuid
 
 
 def _minimal_pdf_fallback(lines: list[str]) -> bytes:
@@ -193,3 +194,21 @@ def build_cfo_pdf_report(analysis: dict[str, Any]) -> bytes:
             f"Lifecycle: {audit['lifecycle_stage']} ({audit['history_days']} days) | Watchdog: {wd['dispatch_safety_mode']}",
         ]
         return _minimal_pdf_fallback(lines)
+
+
+_CFO_REPORT_CACHE: dict[str, tuple[str, bytes]] = {}
+
+
+def store_cfo_report(plant_name: str, pdf_bytes: bytes, max_entries: int = 25) -> str:
+    """Store a generated CFO PDF in the shared in-memory cache and return its report_id."""
+    report_id = uuid.uuid4().hex[:12]
+    safe_name = "".join(c if c.isalnum() else "_" for c in plant_name).strip("_") or "plant"
+    _CFO_REPORT_CACHE[report_id] = (f"VoltGuard_CFO_Report_{safe_name}.pdf", pdf_bytes)
+    while len(_CFO_REPORT_CACHE) > max_entries:
+        _CFO_REPORT_CACHE.pop(next(iter(_CFO_REPORT_CACHE)))
+    return report_id
+
+
+def get_stored_cfo_report(report_id: str) -> tuple[str, bytes] | None:
+    """Retrieve (filename, pdf_bytes) for a previously generated CFO report."""
+    return _CFO_REPORT_CACHE.get(report_id)
