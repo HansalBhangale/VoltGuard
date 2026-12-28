@@ -322,6 +322,9 @@ export interface CopilotAskResponse {
   model: string;
   tool_traces: CopilotToolTrace[];
   chart_payload?: Counterfactual4QChartPayload | null;
+  ui_actions?: CopilotUIAction[];
+  proposals?: CopilotProposal[];
+  followups?: CopilotFollowUp[];
 }
 
 export interface CopilotStatusResponse {
@@ -605,4 +608,91 @@ export interface BYODPlantAnalysisResponse {
   recommended_bess: BYODSizingRow;
   sizing_sweep: BYODSizingRow[];
   chart_payload: Counterfactual4QChartPayload;
+}
+
+
+export interface MarketSyncPreset {
+  nonce: number;
+  week_index?: number;
+  pv_capacity_kw?: number;
+  spot_volatility?: number;
+  adr_payout_per_kwh?: number;
+  agent_mode?: "safe_rl" | "static_mpc";
+}
+
+export interface CopilotUIAction {
+  type: "apply_4q_chart" | "sync_market_params" | "navigate_tab" | "download_cfo_pdf";
+  label: string;
+  tab?: "4q" | "market" | "onboard";
+  url?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface CopilotProposal {
+  proposal_id: string;
+  action_type: string;
+  title: string;
+  rationale: string;
+  parameters: Record<string, unknown>;
+  estimated_impact_usd: number | null;
+  target_tab: "4q" | "market" | "onboard";
+  physics_verified: boolean;
+  physics_note: string;
+  status: "PENDING" | "APPROVED" | "DISMISSED" | "BLOCKED_BY_PHYSICS";
+  ui_action?: CopilotUIAction | null;
+  created_at: string;
+  decided_at: string | null;
+  operator_note: string | null;
+}
+
+export interface CopilotFollowUp {
+  label: string;
+  prompt: string;
+}
+
+export interface CopilotAlert {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  category: string;
+  title: string;
+  summary: string;
+  metric: string;
+  target_tab: "4q" | "market" | "onboard";
+  recommended_prompt: string;
+}
+
+export interface CopilotAlertsResponse {
+  week_index: number;
+  month: number;
+  scanned_at: string;
+  alert_count: number;
+  critical_count: number;
+  alerts: CopilotAlert[];
+}
+
+export interface CopilotSessionSummary {
+  session_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  last_preview: string;
+  message_count: number;
+}
+
+export interface CopilotSavedMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: string;
+  provider?: string;
+  model?: string;
+  tool_traces?: CopilotToolTrace[];
+  chart_payload?: Counterfactual4QChartPayload | null;
+  proposals?: CopilotProposal[];
+  ui_actions?: CopilotUIAction[];
+  followups?: CopilotFollowUp[];
+}
+
+export interface CopilotSessionDetail extends CopilotSessionSummary {
+  messages: CopilotSavedMessage[];
 }

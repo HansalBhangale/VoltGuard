@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { Play, RotateCw } from "lucide-react";
+import { MessageSquare, Play, RotateCw } from "lucide-react";
 import { EChart } from "./components/EChart";
 import type {
+  CopilotAlert,
+  CopilotAlertsResponse,
+  Counterfactual4QChartPayload,
+  MarketSyncPreset,
   PeakEvent,
   PlantSimulationConfig,
   SandboxResponse,
@@ -11,11 +15,9 @@ import type {
 } from "./types";
 import "./dashboard.css";
 import "./fourq/fourq.css";
-import { MessageSquare} from "lucide-react";
 import { CopilotDrawer } from "./fourq/CopilotDrawer";
 import { FourQuadrantView } from "./fourq/FourQuadrantView";
 import type { AppliedCounterfactual } from "./fourq/FourQuadrantView";
-import "./fourq/fourq.css";
 import { MarketView } from "./market/MarketView";
 import { OnboardingView } from "./onboarding/OnboardingView";
 
@@ -172,6 +174,9 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("4q");
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [applied4Q, setApplied4Q] = useState<AppliedCounterfactual | null>(null);
+  const [alerts, setAlerts] = useState<CopilotAlert[]>([]);
+  const [marketPreset, setMarketPreset] = useState<MarketSyncPreset | null>(null);
+
   const [summary, setSummary] = useState<SummaryResponse | null>(null);
   const [controller, setController] = useState("p50_mpc");
   const [weekIndex, setWeekIndex] = useState(0);
@@ -194,6 +199,11 @@ export default function App() {
   const [sbLoading, setSbLoading] = useState(false);
   const [sbError, setSbError] = useState(false);
 
+  const handleApplyCopilotChart = (label: string, payload: Counterfactual4QChartPayload) => {
+    setApplied4Q({ label, payload });
+    setTab("4q");
+  };
+
   useEffect(() => {
     const id = "ems-font";
     if (document.getElementById(id)) return;
@@ -203,6 +213,15 @@ export default function App() {
     link.href = "https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..700&display=swap";
     document.head.appendChild(link);
   }, []);
+
+  useEffect(() => {
+    fetch(`${API_BASE}/api/copilot/alerts?week_index=2&month=11`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: CopilotAlertsResponse | null) => {
+        if (data?.alerts) setAlerts(data.alerts);
+      })
+      .catch(() => {});
+  }, [attempt]);
 
   useEffect(() => {
     getJson<SummaryResponse>(`${API_BASE}/api/summary`)
@@ -393,6 +412,7 @@ export default function App() {
               onClick={() => setCopilotOpen(true)}
             >
               <MessageSquare size={14} /> Copilot
+              {alerts.length > 0 && <span className="fq-alert-badge">{alerts.length}</span>}
             </button>
           </div>
         </div>
@@ -424,7 +444,10 @@ export default function App() {
             onApplyOverride={setApplied4Q}
           />
         )}
-        {tab === "market" && <MarketView apiBase={API_BASE} />}
+
+        {tab === "market" && (
+          <MarketView apiBase={API_BASE} externalPreset={marketPreset} />
+        )}
 
         {tab === "onboard" && <OnboardingView apiBase={API_BASE} />}
 
@@ -724,16 +747,17 @@ export default function App() {
 
       <footer className="ems-wrap ems-foot">
         <span>Data: UCI #851 steel industry energy consumption, 15-minute intervals.</span>
-        <span>Forecaster: two-regime XGBoost & 2D conformal. Solvers: CLARABEL (4Q SOCP) & HiGHS.</span>
+        <span>Forecaster: two-regime XGBoost &amp; 2D conformal. Solvers: CLARABEL (4Q SOCP) &amp; HiGHS.</span>
       </footer>
+
       <CopilotDrawer
         open={copilotOpen}
         apiBase={API_BASE}
+        alerts={alerts}
         onClose={() => setCopilotOpen(false)}
-        onApplyChartPayload={(label, payload) => {
-          setApplied4Q({ label, payload });
-          setTab("4q");
-        }}
+        onApplyChartPayload={handleApplyCopilotChart}
+        onNavigateTab={(nextTab) => setTab(nextTab)}
+        onSyncMarketParams={(preset) => setMarketPreset(preset)}
       />
     </div>
   );

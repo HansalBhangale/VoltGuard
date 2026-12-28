@@ -46,3 +46,5 @@ logs/
 *.sqlite
 *.sqlite3
 .cache/
+data/processed/copilot_sessions.db*
+data/processed/copilot_audit_log.jsonl

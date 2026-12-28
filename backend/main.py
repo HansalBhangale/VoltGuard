@@ -32,6 +32,25 @@ from onboarding.cfo_report import (
 )
 from pathlib import Path
 from dotenv import load_dotenv
+import json
+from fastapi.responses import Response, StreamingResponse
+from agents.autonomy import (
+    derive_followups,
+    derive_ui_actions,
+    list_audit_log,
+    resolve_proposal,
+    scan_plant_alerts,
+)
+from agents.sessions import (
+    create_session,
+    delete_session,
+    get_session,
+    get_session_llm_history,
+    list_sessions,
+    save_exchange,
+    update_proposal_in_sessions,
+    save_session_snapshot
+)
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)
 
@@ -109,10 +128,11 @@ class CopilotTurn(BaseModel):
 
 
 class CopilotAskRequest(BaseModel):
-    question: str = Field(..., min_length=2, max_length=2000)
+    question: str = Field(..., min_length=1, max_length=4000)
     history: list[CopilotTurn] = Field(default_factory=list)
     provider: Literal["auto", "ollama", "gemini"] = "auto"
     model: Optional[str] = None
+    session_id: Optional[str] = None
 
 class MarketPVADRRequest(BaseModel):
     week_index: int = Field(2, ge=0, le=8)
@@ -524,4 +544,254 @@ def get_cfo_report(report_id: str):
         content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ==============================================================================
+# AUTONOMOUS & INTERACTIVE COPILOT ENDPOINTS (SSE, ALERTS, HITL, FILE UPLOAD)
+# ==============================================================================
+
+
+class ProposalDecisionRequest(BaseModel):
+    decision: Literal["approved", "dismissed"]
+    operator_note: str = Field("", max_length=240)
+
+
+@app.post("/api/copilot/stream")
+def post_copilot_stream(req: CopilotAskRequest):
+    """Stream live ReAct tool progress, HITL proposals, UI actions, and final answer over SSE."""
+    copilot = VoltGuardCopilot(provider=req.provider, model=req.model)
+    history = [{"role": t.role, "content": t.content} for t in req.history]
+
+    def event_stream():
+        try:
+            for evt in copilot.ask_stream(req.question, history=history):
+                yield f"event: {evt['event']}\ndata: {json.dumps(evt['data'])}\n\n"
+        except Exception as exc:
+            err_payload = {"detail": f"{type(exc).__name__}: {exc}"}
+            yield f"event: error\ndata: {json.dumps(err_payload)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@app.get("/api/copilot/alerts")
+def get_copilot_alerts(
+    week_index: int = Query(2, ge=0, le=8),
+    month: int = Query(11, ge=11, le=12),
+):
+    """Proactive deterministic plant watchdog & peak-ratchet alert scanner (~10 ms, zero LLM cost)."""
+    return scan_plant_alerts(week_index=week_index, month=month)
+
+
+@app.post("/api/copilot/proposals/{proposal_id}/decision")
+def post_copilot_proposal_decision(proposal_id: str, req: ProposalDecisionRequest):
+    """Approve or dismiss an operator HITL dispatch proposal and record it in the audit ledger."""
+    try:
+        updated = resolve_proposal(proposal_id, decision=req.decision, operator_note=req.operator_note)
+        update_proposal_in_sessions(updated)
+        return updated
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.get("/api/copilot/audit-log")
+def get_copilot_audit_log(limit: int = Query(40, ge=1, le=200)):
+    """Return recent HITL proposals and operator Approve/Dismiss decisions."""
+    return {"entries": list_audit_log(limit=limit)}
+
+
+@app.post("/api/copilot/upload")
+async def post_copilot_upload(
+    question: str = Form(""),
+    plant_name: str = Form("Uploaded Industrial Plant"),
+    provider: Literal["auto", "ollama", "gemini"] = Form("auto"),
+    capex_per_kwh: float = Form(320.0),
+    max_payback_years: float = Form(4.0),
+    session_id: Optional[str] = Form(None),
+    bill_pdf: Optional[UploadFile] = File(None),
+    meter_csv: Optional[UploadFile] = File(None),
+):
+    """
+    In-drawer PDF/CSV drop endpoint: compiles attached utility PDF, ingests attached 15-min CSV
+    (or 14-day sample CSV if only a bill PDF is attached), solves 4-size CLARABEL sweep, builds
+    downloadable CFO PDF, and generates a grounded Copilot briefing.
+    """
+    if bill_pdf is None and meter_csv is None:
+        raise HTTPException(status_code=400, detail="Attach a utility bill PDF, a 15-minute meter CSV, or both.")
+
+    pdf_bytes = await bill_pdf.read() if bill_pdf is not None else None
+    csv_bytes = await meter_csv.read() if meter_csv is not None else generate_sample_factory_csv(days=14).encode("utf-8")
+
+    try:
+        spec = compile_utility_bill(
+            bill_text="",
+            pdf_bytes=pdf_bytes,
+            shift_notes=question,
+            plant_name=plant_name,
+            provider="regex" if pdf_bytes is None else provider,
+        )
+        analysis = run_byod_plant_analysis(
+            csv_bytes=csv_bytes,
+            spec=spec,
+            capex_per_kwh=float(np.clip(capex_per_kwh, 150.0, 900.0)),
+            max_payback_years=float(np.clip(max_payback_years, 1.0, 15.0)),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"File analysis failed: {exc}")
+
+    cfo_pdf_bytes = build_cfo_pdf_report(analysis)
+    report_id = store_cfo_report(spec.plant_name, cfo_pdf_bytes)
+    report_url = f"/api/onboarding/report/{report_id}"
+
+    chart_payload = analysis.pop("chart_payload", None)
+    analysis["report_id"] = report_id
+    analysis["report_download_url"] = report_url
+
+    rec = analysis["recommended_bess"]
+    tariff = analysis["compiled_spec"]["tariff"]
+    cur = tariff.get("currency_symbol", "$")
+    basis = tariff.get("billing_basis", "kVA")
+    audit = analysis["data_audit"]
+    wd = analysis["watchdog"]
+
+    pb_text = f"{rec['simple_payback_years']:.2f} years" if rec["simple_payback_years"] is not None else "N/A"
+    attached_names = [f.filename for f in (bill_pdf, meter_csv) if f is not None and f.filename]
+
+    briefing = (
+        f"### Uploaded Plant Feasibility Complete ({spec.plant_name})\n"
+        f"- **Files processed:** {', '.join(attached_names) or 'Uploaded attachment'} "
+        f"({audit['history_days']} days, {audit['intervals']:,} intervals, lifecycle `{audit['lifecycle_stage']}`)\n"
+        f"- **Compiled tariff ({tariff['utility_name']}):** {cur}{tariff['demand_charge_per_kva']:.2f}/{basis} demand charge, "
+        f"on-peak {cur}{tariff['on_peak_rate']:.3f}/kWh, PF penalty {cur}{tariff['pf_penalty_per_kvarh']:.3f}/kVArh below {tariff['pf_penalty_threshold']:.2f}\n"
+        f"- **Recommended 4Q BESS:** **{rec['capacity_kwh']:.0f} kWh / {rec['s_max_kva']:.0f} kVA** "
+        f"(CapEx {cur}{rec['capex_usd']:,.0f}, expected **{cur}{rec['expected_annual_savings_usd']:,.0f}/yr**, simple payback **{pb_text}**)\n"
+        f"- **Power quality & safety:** Peak cut **−{rec['peak_cut']:.1f} {basis}**, PF violations reduced from "
+        f"**{rec['baseline_pf_violation_pct']:.1f}% → {rec['optimized_pf_violation_pct']:.2f}%**, "
+        f"SCADA Watchdog `{wd['dispatch_safety_mode']}`."
+    )
+
+    traces = [
+        {
+            "tool": "run_byod_feasibility_and_report",
+            "args": {
+                "attached_files": attached_names,
+                "plant_name": spec.plant_name,
+                "capex_per_kwh": capex_per_kwh,
+                "max_payback_years": max_payback_years,
+            },
+            "result": analysis,
+        }
+    ]
+    response_payload = {
+        "answer": briefing,
+        "provider": "voltguard-byod",
+        "model": spec.compiler_engine,
+        "tool_traces": traces,
+        "chart_payload": chart_payload,
+        "proposals": [],
+        "ui_actions": derive_ui_actions(traces, chart_payload),
+        "followups": derive_followups(traces),
+    }
+    user_label = (
+        f"{question.strip()} [Attached: {', '.join(attached_names)}]"
+        if question.strip()
+        else f"Analyze uploaded plant files: {', '.join(attached_names) or 'attachment'}"
+    )
+    saved = save_exchange(session_id, user_label, response_payload)
+    response_payload["session_id"] = saved["session_id"]
+    response_payload["session_title"] = saved["title"]
+    return response_payload
+
+
+
+class CreateSessionRequest(BaseModel):
+    title: str = Field("New conversation", max_length=120)
+
+
+@app.get("/api/copilot/sessions")
+def get_copilot_sessions(limit: int = Query(50, ge=1, le=200)):
+    """List saved Copilot conversations ordered by most recently updated."""
+    return {"sessions": list_sessions(limit=limit)}
+
+
+@app.post("/api/copilot/sessions")
+def post_copilot_session(req: CreateSessionRequest):
+    """Create a fresh empty Copilot conversation."""
+    return create_session(title=req.title)
+
+
+@app.get("/api/copilot/sessions/{session_id}")
+def get_copilot_session_detail(session_id: str):
+    """Load full conversation messages, solver traces, proposals, and UI actions."""
+    sess = get_session(session_id)
+    if sess is None:
+        raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
+    return sess
+
+
+@app.delete("/api/copilot/sessions/{session_id}")
+def delete_copilot_session(session_id: str):
+    """Delete a saved Copilot conversation and its message history."""
+    if not delete_session(session_id):
+        raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found.")
+    return {"deleted": True, "session_id": session_id}
+
+
+@app.post("/api/copilot/stream")
+def post_copilot_stream(req: CopilotAskRequest):
+    """Stream live ReAct tool progress, persist completed turns, and continue saved session context."""
+    copilot = VoltGuardCopilot(provider=req.provider, model=req.model)
+    if req.history:
+        history = [{"role": t.role, "content": t.content} for t in req.history]
+    else:
+        history = get_session_llm_history(req.session_id)
+
+    def event_stream():
+        try:
+            for evt in copilot.ask_stream(req.question, history=history):
+                if evt["event"] == "done":
+                    data = dict(evt["data"])
+                    saved = save_exchange(req.session_id, req.question, data)
+                    data["session_id"] = saved["session_id"]
+                    data["session_title"] = saved["title"]
+                    yield f"event: done\ndata: {json.dumps(data)}\n\n"
+                else:
+                    yield f"event: {evt['event']}\ndata: {json.dumps(evt['data'])}\n\n"
+        except Exception as exc:
+            err_payload = {"detail": f"{type(exc).__name__}: {exc}"}
+            yield f"event: error\ndata: {json.dumps(err_payload)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+class SaveSessionSnapshotRequest(BaseModel):
+    session_id: Optional[str] = None
+    title: Optional[str] = None
+    messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+@app.post("/api/copilot/sessions/snapshot")
+def post_copilot_session_snapshot(req: SaveSessionSnapshotRequest):
+    """Save the current in-progress conversation snapshot before switching to a new chat."""
+    return save_session_snapshot(
+        messages=req.messages,
+        session_id=req.session_id,
+        title=req.title,
     )

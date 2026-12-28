@@ -568,3 +568,303 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+/* Autonomous & Interactive Copilot Drawer Additions */
+
+.fq-alert-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: #d9470f;
+  color: #fff;
+  margin-left: 4px;
+}
+
+.fq-alerts-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.fq-alert-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid #d97706;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.fq-alert-item.is-critical {
+  border-left-color: #d9470f;
+}
+
+.fq-alert-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.fq-stream-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fq-step-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fq-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.fq-step-chip.is-running {
+  border-color: var(--grid);
+  color: var(--grid);
+}
+
+.fq-step-chip.is-ok {
+  border-color: #9fcdc6;
+  background: #eef7f5;
+  color: #0e7c71;
+}
+
+.fq-step-chip.is-err {
+  border-color: #f3bda3;
+  background: #fff1ea;
+  color: #b4380c;
+}
+
+.fq-proposal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 11px 12px;
+  background: var(--bg);
+  border: 1px solid #b9c8d8;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.fq-proposal-card.is-approved {
+  border-color: #9fcdc6;
+  background: #eef7f5;
+}
+
+.fq-proposal-card.is-dismissed {
+  opacity: 0.72;
+}
+
+.fq-proposal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fq-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.fq-followups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.fq-followup-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #cdd2d9;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.fq-followup-chip:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--bg);
+}
+
+.fq-attach-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 0;
+}
+
+.fq-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: #eef7f5;
+  border: 1px solid #9fcdc6;
+  color: #0e7c71;
+}
+
+.fq-attach-chip button {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+  display: inline-flex;
+}
+
+.fq-drawer.is-dragover {
+  outline: 2px dashed var(--grid);
+  outline-offset: -8px;
+}
+
+
+/* Copilot Conversation History & New Chat Controls */
+
+.fq-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fq-history-panel {
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  padding: 10px 14px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fq-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.fq-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.fq-history-item:hover {
+  border-color: var(--ink);
+}
+
+.fq-history-item.is-active {
+  border-color: var(--grid);
+  background: #eff5fc;
+}
+
+.fq-history-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.fq-history-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fq-history-meta {
+  font-size: 11.5px;
+  color: var(--mute);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fq-history-del {
+  border: none;
+  background: transparent;
+  color: var(--mute);
+  padding: 4px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.fq-history-del:hover {
+  color: #b4380c;
+  background: #fff1ea;
+}
+
+.fq-session-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--mute);
+}
+
+.fq-session-strip strong {
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

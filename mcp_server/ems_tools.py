@@ -17,6 +17,7 @@ from market.pv_spot_adr import simulate_pv_spot_adr_week
 from onboarding.bill_compiler import compile_utility_bill
 from onboarding.byod_pipeline import generate_sample_factory_csv, run_byod_plant_analysis
 from onboarding.cfo_report import build_cfo_pdf_report, store_cfo_report
+from agents.autonomy import create_proposal
 PROCESSED_DIR = Path("data/processed")
 STEPS_PER_WEEK = 672
 
@@ -736,6 +737,39 @@ def run_byod_feasibility_and_report(
     result["report_download_url"] = f"/api/onboarding/report/{report_id}"
     return result
 
+def propose_dispatch_action(
+    action_type: str,
+    title: str,
+    rationale: str,
+    target_tab: str = "4q",
+    week_index: int = 2,
+    s_max_kva: float = 300.0,
+    capacity_kwh: float = 600.0,
+    adr_bid_kw: float = 0.0,
+    shift_start_hour: int = 14,
+    shift_end_hour: int = 18,
+    shift_delta_hours: int = 0,
+    estimated_impact_usd: float = 0.0,
+) -> dict[str, Any]:
+    """Submit a physics-verified operational dispatch proposal for Human-in-the-Loop operator approval."""
+    params = {
+        "week_index": int(week_index),
+        "s_max_kva": float(s_max_kva),
+        "capacity_kwh": float(capacity_kwh),
+        "adr_bid_kw": float(adr_bid_kw),
+        "shift_start_hour": int(shift_start_hour),
+        "shift_end_hour": int(shift_end_hour),
+        "shift_delta_hours": int(shift_delta_hours),
+    }
+    return create_proposal(
+        action_type=action_type,  # type: ignore[arg-type]
+        title=title,
+        rationale=rationale,
+        parameters=params,
+        estimated_impact_usd=estimated_impact_usd if estimated_impact_usd != 0.0 else None,
+        target_tab=target_tab if target_tab in {"4q", "market", "onboard"} else "4q",  # type: ignore[arg-type]
+    )
+
 # Tool registry & OpenAI/Ollama/Gemini-compatible JSON schemas for agents/copilot.py
 TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "compare_4q_controllers": compare_4q_controllers,
@@ -748,6 +782,7 @@ TOOL_FUNCTIONS: dict[str, Callable[..., dict[str, Any]]] = {
     "run_cold_start_forecast": run_cold_start_forecast,
     "compile_utility_tariff_from_text": compile_utility_tariff_from_text,
     "run_byod_feasibility_and_report": run_byod_feasibility_and_report,
+    "propose_dispatch_action": propose_dispatch_action,
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -1032,6 +1067,55 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "description": "Target simple payback ceiling in years (default 4.0).",
                     },
                 },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_dispatch_action",
+            "description": (
+                "Create a physics-verified Human-in-the-Loop (HITL) operator approval card before applying "
+                "any operational dispatch change (reserve guard, OpenADR bid clamp, furnace shift, inverter spec "
+                "upgrade, or Safe-RL market profile). Never silently apply operational changes without calling this."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action_type": {
+                        "type": "string",
+                        "enum": [
+                            "SET_CONSERVATIVE_RESERVE_GUARD",
+                            "CLAMP_ADR_BID",
+                            "SHIFT_FURNACE_WINDOW",
+                            "UPGRADE_INVERTER_SPEC",
+                            "APPLY_SAFE_RL_MARKET_PROFILE",
+                        ],
+                        "description": "Type of guarded operational recommendation.",
+                    },
+                    "title": {"type": "string", "description": "Short action title for the operator card."},
+                    "rationale": {
+                        "type": "string",
+                        "description": "Concise physics and financial justification grounded in prior tool calls.",
+                    },
+                    "target_tab": {
+                        "type": "string",
+                        "enum": ["4q", "market", "onboard"],
+                        "description": "Control room tab associated with this proposal.",
+                    },
+                    "week_index": {"type": "integer", "minimum": 0, "maximum": 8},
+                    "s_max_kva": {"type": "number", "minimum": 50.0, "maximum": 2000.0},
+                    "capacity_kwh": {"type": "number", "minimum": 100.0, "maximum": 5000.0},
+                    "adr_bid_kw": {"type": "number", "minimum": 0.0, "maximum": 1000.0},
+                    "shift_start_hour": {"type": "integer", "minimum": 0, "maximum": 23},
+                    "shift_end_hour": {"type": "integer", "minimum": 1, "maximum": 24},
+                    "shift_delta_hours": {"type": "integer", "minimum": -12, "maximum": 12},
+                    "estimated_impact_usd": {
+                        "type": "number",
+                        "description": "Estimated annualized or monthly dollar impact from prior CLARABEL tool output.",
+                    },
+                },
+                "required": ["action_type", "title", "rationale"],
             },
         },
     },

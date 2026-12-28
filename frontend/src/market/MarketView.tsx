@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { Play, RotateCw } from "lucide-react";
 import { EChart } from "../components/EChart";
 import { buildPQCapabilityChart } from "../fourq/charts";
-import type { MarketPVADRRequest, MarketPVADRResponse } from "../types";
+import type { MarketPVADRRequest, MarketPVADRResponse, MarketSyncPreset } from "../types";
 import { buildMarketDispatchChart } from "./charts";
 import "./market.css";
 
@@ -39,12 +39,37 @@ const DEFAULT_REQ: MarketPVADRRequest = {
   agent_mode: "safe_rl",
 };
 
-export function MarketView({ apiBase }: { apiBase: string }) {
-  const [req, setReq] = useState<MarketPVADRRequest>(DEFAULT_REQ);
+function mergePreset(base: MarketPVADRRequest, preset: MarketSyncPreset): MarketPVADRRequest {
+  const modeStr = preset.agent_mode as string | undefined;
+  const agentMode: MarketPVADRRequest["agent_mode"] =
+    modeStr === "manual" ? "manual" : modeStr === "safe_rl" ? "safe_rl" : base.agent_mode;
+
+  return {
+    ...base,
+    week_index: preset.week_index ?? base.week_index,
+    pv_capacity_kw: preset.pv_capacity_kw ?? base.pv_capacity_kw,
+    spot_volatility: preset.spot_volatility ?? base.spot_volatility,
+    adr_payout_per_kwh: preset.adr_payout_per_kwh ?? base.adr_payout_per_kwh,
+    agent_mode: agentMode,
+  };
+}
+
+export function MarketView({
+  apiBase,
+  externalPreset,
+}: {
+  apiBase: string;
+  externalPreset?: MarketSyncPreset | null;
+}) {
+  const [req, setReq] = useState<MarketPVADRRequest>(() =>
+    externalPreset ? mergePreset(DEFAULT_REQ, externalPreset) : DEFAULT_REQ
+  );
   const [result, setResult] = useState<MarketPVADRResponse | null>(null);
   const [ranKey, setRanKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const lastPresetNonce = useRef<number | null>(externalPreset?.nonce ?? null);
 
   const reqKey = JSON.stringify(req);
   const stale = !!result && ranKey !== reqKey;
@@ -79,9 +104,18 @@ export function MarketView({ apiBase }: { apiBase: string }) {
   };
 
   useEffect(() => {
-    runSimulation(DEFAULT_REQ);
+    runSimulation(req);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiBase]);
+
+  useEffect(() => {
+    if (!externalPreset || externalPreset.nonce === lastPresetNonce.current) return;
+    lastPresetNonce.current = externalPreset.nonce;
+    const next = mergePreset(req, externalPreset);
+    setReq(next);
+    runSimulation(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalPreset]);
 
   const dispatchOption = useMemo(
     () => (result ? buildMarketDispatchChart(result.chart_payload) : null),
